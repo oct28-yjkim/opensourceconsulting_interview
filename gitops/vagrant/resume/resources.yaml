@@ -46,7 +46,17 @@ data:
         add_header X-Frame-Options DENY always;
         add_header Referrer-Policy same-origin always;
         add_header Cache-Control "private, no-store" always;
-        add_header Content-Security-Policy "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header Content-Security-Policy "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self'; frame-src 'self'; object-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'" always;
+        location = /resume.pdf {
+          limit_except GET HEAD { deny all; }
+          try_files $uri =404;
+          add_header X-Content-Type-Options nosniff always;
+          add_header X-Frame-Options SAMEORIGIN always;
+          add_header Referrer-Policy no-referrer always;
+          add_header Cache-Control "private, no-store" always;
+          add_header Content-Disposition 'inline; filename="resume.pdf"' always;
+          add_header Content-Security-Policy "default-src 'none'; frame-ancestors 'self'" always;
+        }
         location = /healthz { access_log off; return 200 'ok'; }
         location / {
           limit_except GET HEAD { deny all; }
@@ -63,7 +73,9 @@ spec:
   strategy: {type: Recreate}
   selector: {matchLabels: {app: resume-web}}
   template:
-    metadata: {labels: {app: resume-web}}
+    metadata:
+      labels: {app: resume-web}
+      annotations: {lab.interview/config-revision: pdf-viewer-v1}
     spec:
       serviceAccountName: service-resume
       automountServiceAccountToken: false
