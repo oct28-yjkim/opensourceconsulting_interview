@@ -124,6 +124,7 @@ spec:
             - --email-domain=interview.invalid
             - --code-challenge-method=S256
             - --provider-ca-file=/etc/interview-ca/ca.crt
+            - --backend-logout-url=https://192.168.56.11:8443/auth/realms/interview/protocol/openid-connect/logout?id_token_hint={id_token}
             - --reverse-proxy=true
             - --skip-provider-button=true
             - --cookie-name=__Host-resume
@@ -139,6 +140,8 @@ spec:
             - --pass-user-headers=false
             - --request-logging=false
           env:
+            - name: SSL_CERT_FILE
+              value: /etc/interview-ca/ca.crt
             - name: OAUTH2_PROXY_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: resume-auth, key: client-secret}}
             - name: OAUTH2_PROXY_COOKIE_SECRET
