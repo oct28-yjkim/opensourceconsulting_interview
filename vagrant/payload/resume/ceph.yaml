@@ -1,0 +1,84 @@
+apiVersion: ceph.rook.io/v1
+kind: CephCluster
+metadata: {name: rook-ceph, namespace: rook-ceph}
+spec:
+  cephVersion: {image: quay.io/ceph/ceph:v20.2.4, allowUnsupported: false}
+  dataDirHostPath: /var/lib/rook
+  security:
+    cephx:
+      csi: {keyType: aes}
+  mon: {count: 1, allowMultiplePerNode: false}
+  mgr: {count: 1, allowMultiplePerNode: false}
+  dashboard: {enabled: true, ssl: false, port: 7000, urlPrefix: /ceph-dashboard}
+  crashCollector: {disable: true}
+  logCollector: {enabled: false}
+  monitoring: {enabled: false}
+  placement:
+    all:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - {key: kubernetes.io/hostname, operator: In, values: [worker1]}
+  resources:
+    mon: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 768Mi}}
+    mgr: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+    osd: {requests: {cpu: 100m, memory: 1Gi}, limits: {memory: 2Gi}}
+    prepareosd: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 512Mi}}
+  storage:
+    useAllNodes: false
+    useAllDevices: false
+    nodes:
+      - name: worker1
+        devices: [{name: __CEPH_DISK__}]
+  cephConfig:
+    global:
+      osd_pool_default_size: '1'
+      osd_memory_target: '1073741824'
+      mon_data_avail_warn: '10'
+  disruptionManagement: {managePodBudgets: true}
+---
+apiVersion: ceph.rook.io/v1
+kind: CephBlockPool
+metadata: {name: builtin-mgr, namespace: rook-ceph}
+spec:
+  name: .mgr
+  replicated: {size: 1, requireSafeReplicaSize: false}
+---
+apiVersion: ceph.rook.io/v1
+kind: CephBlockPool
+metadata: {name: resume-pool, namespace: rook-ceph}
+spec:
+  failureDomain: host
+  replicated: {size: 1, requireSafeReplicaSize: false}
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata: {name: rook-resume-rbd}
+provisioner: rook-ceph.rbd.csi.ceph.com
+parameters:
+  clusterID: rook-ceph
+  pool: resume-pool
+  imageFormat: '2'
+  imageFeatures: layering
+  csi.storage.k8s.io/provisioner-secret-name: rook-csi-rbd-provisioner
+  csi.storage.k8s.io/provisioner-secret-namespace: rook-ceph
+  csi.storage.k8s.io/controller-expand-secret-name: rook-csi-rbd-provisioner
+  csi.storage.k8s.io/controller-expand-secret-namespace: rook-ceph
+  csi.storage.k8s.io/controller-publish-secret-name: rook-csi-rbd-provisioner
+  csi.storage.k8s.io/controller-publish-secret-namespace: rook-ceph
+  csi.storage.k8s.io/node-stage-secret-name: rook-csi-rbd-node
+  csi.storage.k8s.io/node-stage-secret-namespace: rook-ceph
+  csi.storage.k8s.io/fstype: ext4
+reclaimPolicy: Retain
+allowVolumeExpansion: true
+volumeBindingMode: Immediate
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: ceph-dashboard, namespace: rook-ceph}
+spec:
+  parentRefs: [{name: platform, namespace: platform-gateway, sectionName: https}]
+  rules:
+    - matches: [{path: {type: PathPrefix, value: /ceph-dashboard}}]
+      backendRefs: [{name: rook-ceph-mgr-dashboard, port: 7000}]

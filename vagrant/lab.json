@@ -1,0 +1,15 @@
+{
+  "name": "interview-lab",
+  "box": "bento/ubuntu-24.04",
+  "box_version": "202510.26.0",
+  "kubespray_tag": "v2.32.0",
+  "kubespray_commit": "9751ea6f63244e433a7a6263d9ecf381e57bb8e9",
+  "host_http_port": 18080,
+  "host_https_port": 18443,
+  "nodes": {
+    "cp1": {"ip": "192.168.56.10", "cpus": 2, "memory_mb": 3072},
+    "worker1": {"ip": "192.168.56.11", "cpus": 2, "memory_mb": 8192, "data_disk_gb": 20, "data_disk_name": "ceph-raw"},
+    "worker2": {"ip": "192.168.56.12", "cpus": 2, "memory_mb": 6144, "data_disk_gb": 5, "data_disk_name": "postgres-data"},
+    "bastion": {"ip": "192.168.56.5", "cpus": 2, "memory_mb": 2048}
+  }
+}

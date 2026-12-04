@@ -1,0 +1,14 @@
+operatorConfig:
+  namespace: rook-ceph
+  driverSpecDefaults:
+    imageSet: {name: rook-csi-operator-image-set-configmap}
+    enableMetadata: true
+    deployCsiAddons: false
+    snapshotPolicy: none
+    nodePlugin: {kubeletDirPath: /var/lib/kubelet}
+    controllerPlugin: {replicas: 1, deploymentStrategy: {type: Recreate}}
+drivers:
+  rbd: {enabled: true, name: rook-ceph.rbd.csi.ceph.com}
+  cephfs: {enabled: false}
+  nfs: {enabled: false}
+  nvmeof: {enabled: false}

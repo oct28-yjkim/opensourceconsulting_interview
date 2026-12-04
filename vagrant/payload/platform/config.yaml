@@ -1,0 +1,8 @@
+# Versions verified against the projects' official releases on 2026-12-04.
+argocd_version: v3.6.4
+argocd_manifest_sha256: e26d1a14dac27b38af2929a6936954da00f00d4b9721acae37d2fd1c59b2f88d
+keycloak_image: quay.io/keycloak/keycloak:26.8.2
+postgres_image: docker.io/library/postgres:17.12-bookworm
+gateway_port: 8443
+realm: interview
+repository: https://github.com/oct28-yjkim/opensourceconsulting_interview.git

@@ -1,0 +1,217 @@
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: interview-local
+provisioner: kubernetes.io/no-provisioner
+volumeBindingMode: WaitForFirstConsumer
+reclaimPolicy: Retain
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: interview-keycloak-postgres
+spec:
+  capacity: {storage: 4Gi}
+  volumeMode: Filesystem
+  accessModes: [ReadWriteOnce]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: interview-local
+  local: {path: /var/lib/interview-postgres/data}
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - {key: kubernetes.io/hostname, operator: In, values: [worker2]}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: postgres-data, namespace: keycloak}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: interview-local
+  volumeName: interview-keycloak-postgres
+  resources: {requests: {storage: 4Gi}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: postgres-init, namespace: keycloak}
+data:
+  001-keycloak.sh: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+    psql -v ON_ERROR_STOP=1 --username postgres --dbname postgres <<'SQL'
+    \getenv app_password KEYCLOAK_DB_PASSWORD
+    CREATE ROLE keycloak LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'app_password';
+    CREATE DATABASE keycloak OWNER keycloak;
+    SQL
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres, namespace: keycloak}
+spec:
+  selector: {app: postgres}
+  ports: [{name: postgres, port: 5432, targetPort: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: postgres, namespace: keycloak}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: worker2}
+      automountServiceAccountToken: false
+      securityContext: {runAsUser: 999, runAsGroup: 999, fsGroup: 999, fsGroupChangePolicy: OnRootMismatch}
+      containers:
+        - name: postgres
+          image: __POSTGRES_IMAGE__
+          args: [postgres, '-c', max_connections=30, '-c', shared_buffers=64MB]
+          ports: [{containerPort: 5432, name: postgres}]
+          env:
+            - {name: POSTGRES_USER, value: postgres}
+            - {name: POSTGRES_DB, value: postgres}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: platform-credentials, key: postgres_admin_password}}
+            - name: KEYCLOAK_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: platform-credentials, key: keycloak_db_password}}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          readinessProbe:
+            exec: {command: [pg_isready, '-h', '127.0.0.1', '-U', postgres, '-d', postgres]}
+            periodSeconds: 5
+          livenessProbe:
+            exec: {command: [pg_isready, '-h', '127.0.0.1', '-U', postgres, '-d', postgres]}
+            initialDelaySeconds: 60
+            periodSeconds: 10
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+      volumes:
+        - {name: data, persistentVolumeClaim: {claimName: postgres-data}}
+        - {name: init, configMap: {name: postgres-init, defaultMode: 365}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: postgres-only-keycloak, namespace: keycloak}
+spec:
+  podSelector: {matchLabels: {app: postgres}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: keycloak}}}]
+      ports: [{protocol: TCP, port: 5432}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: keycloak, namespace: keycloak}
+spec:
+  selector: {app: keycloak}
+  ports: [{name: http, port: 8080, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: keycloak, namespace: keycloak}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: keycloak}}
+  template:
+    metadata: {labels: {app: keycloak}}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: worker2}
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000}
+      containers:
+        - name: keycloak
+          image: __KEYCLOAK_IMAGE__
+          args: [start, '--cache=local']
+          env:
+            - {name: KC_DB, value: postgres}
+            - {name: KC_DB_URL, value: 'jdbc:postgresql://postgres.keycloak.svc.cluster.local:5432/keycloak'}
+            - {name: KC_DB_USERNAME, value: keycloak}
+            - name: KC_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: platform-credentials, key: keycloak_db_password}}
+            - {name: KC_DB_POOL_INITIAL_SIZE, value: '1'}
+            - {name: KC_DB_POOL_MIN_SIZE, value: '1'}
+            - {name: KC_DB_POOL_MAX_SIZE, value: '10'}
+            - {name: KC_HOSTNAME, value: '__BASE_URL__/auth'}
+            - {name: KC_HTTP_RELATIVE_PATH, value: /auth}
+            - {name: KC_HTTP_ENABLED, value: 'true'}
+            - {name: KC_PROXY_HEADERS, value: xforwarded}
+            - {name: KC_PROXY_TRUSTED_ADDRESSES, value: '__EDGE_IP__/32,10.234.0.0/16'}
+            - {name: KC_HEALTH_ENABLED, value: 'true'}
+            - {name: KC_HTTP_MANAGEMENT_RELATIVE_PATH, value: /}
+            - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: bootstrap-admin}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: platform-credentials, key: keycloak_bootstrap_password}}
+            - {name: JAVA_OPTS_KC_HEAP, value: '-Xms128m -Xmx512m'}
+          ports: [{name: http, containerPort: 8080}, {name: management, containerPort: 9000}]
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 1536Mi}
+          startupProbe:
+            httpGet: {path: /health/started, port: management}
+            periodSeconds: 5
+            failureThreshold: 120
+          readinessProbe:
+            httpGet: {path: /health/ready, port: management}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health/live, port: management}
+            periodSeconds: 15
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata: {name: keycloak-via-gateway, namespace: keycloak}
+spec:
+  endpointSelector: {matchLabels: {app: keycloak}}
+  ingress:
+    - fromEntities: [ingress]
+      toPorts: [{ports: [{port: '8080', protocol: TCP}]}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata: {name: platform, namespace: platform-gateway}
+spec:
+  gatewayClassName: cilium
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 8443
+      tls:
+        mode: Terminate
+        certificateRefs: [{name: platform-tls}]
+      allowedRoutes:
+        namespaces:
+          from: Selector
+          selector: {matchLabels: {lab.interview/web-exposed: 'true'}}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: keycloak, namespace: keycloak}
+spec:
+  parentRefs: [{name: platform, namespace: platform-gateway, sectionName: https}]
+  rules:
+    - matches: [{path: {type: PathPrefix, value: /auth}}]
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - {name: X-Forwarded-Proto, value: https}
+              - {name: X-Forwarded-Host, value: '__EDGE_IP__:8443'}
+              - {name: X-Forwarded-Port, value: '8443'}
+            remove: [Forwarded, X-Forwarded-Prefix]
+      backendRefs: [{name: keycloak, port: 8080}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: argocd, namespace: argocd}
+spec:
+  parentRefs: [{name: platform, namespace: platform-gateway, sectionName: https}]
+  rules:
+    - matches: [{path: {type: PathPrefix, value: /argocd}}]
+      backendRefs: [{name: argocd-server, port: 80}]
