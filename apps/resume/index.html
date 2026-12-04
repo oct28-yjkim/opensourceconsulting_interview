@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Kubernetes 실습용 샘플 이력서. 실제 지원자의 경력과 개인정보가 아닙니다.">
+  <title>샘플 이력서 · Cloud & Platform Engineer</title>
+  <style>
+    :root{color-scheme:light;--ink:#192d2b;--muted:#566963;--paper:#f6f7f2;--green:#24604d;--line:#dce3da}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.75 system-ui,-apple-system,"Segoe UI","Malgun Gothic",sans-serif}
+    a{color:inherit}a:focus-visible{outline:3px solid #c18630;outline-offset:5px}header{background:#183c32;color:#f6f7f2;padding:24px max(6vw,24px)}
+    nav{display:flex;justify-content:space-between;align-items:center;gap:20px;max-width:1100px;margin:auto;font-size:13px;letter-spacing:.06em}nav a{text-decoration:none;border-bottom:1px solid #94b4a5}
+    .brand{font-weight:750}.badge{display:inline-block;border:1px solid #a9c4b7;border-radius:4px;padding:3px 10px;font-size:12px}
+    main{max-width:1100px;margin:auto;padding:58px 24px 72px}.intro{display:grid;grid-template-columns:2fr 1fr;gap:60px;padding-bottom:40px;border-bottom:1px solid var(--line)}
+    .eyebrow{font-size:12px;font-weight:750;color:var(--green);letter-spacing:.16em}.intro h1{font-size:clamp(36px,5vw,61px);line-height:1.16;letter-spacing:-.05em;margin:20px 0}.intro p{max-width:650px;color:var(--muted)}
+    .notice{border-left:3px solid #b58740;padding:12px 16px;background:#eeeadd;font-size:14px;margin-top:26px}.summary{align-self:center;background:#e9eee5;padding:24px;border-radius:8px}.summary dt{font-size:12px;color:var(--muted);margin-top:14px}.summary dt:first-child{margin-top:0}.summary dd{margin:3px 0 0;font-weight:650}
+    .section{display:grid;grid-template-columns:190px 1fr;gap:40px;padding:36px 0;border-bottom:1px solid var(--line)}h2{font-size:18px;margin:0}h3{font-size:20px;line-height:1.4;margin:0 0 12px}p{margin:0 0 15px}.detail{color:var(--muted)}
+    .tags{display:flex;gap:8px;flex-wrap:wrap;padding:0;list-style:none;margin:0}.tags li{border:1px solid #cbd7cd;border-radius:4px;padding:4px 12px;font-size:13px;background:#fff}
+    .project{padding-bottom:26px}.project:last-child{padding-bottom:0}ul{padding-left:20px}li{margin:6px 0}.meta{font-size:12px;color:var(--green);font-weight:650;letter-spacing:.04em;margin-bottom:10px}
+    footer{display:flex;justify-content:space-between;gap:24px;max-width:1100px;margin:auto;padding:0 24px 32px;font-size:12px;color:var(--muted)}
+    @media(max-width:680px){main{padding-top:34px}.intro,.section{grid-template-columns:1fr;gap:22px}.intro{gap:14px}.summary{margin:0}.section{padding:28px 0}footer{display:block}nav{font-size:11px}.badge{font-size:10px}}
+    @media print{header{background:none;color:#192d2b;padding:12px 24px}nav a{display:none}main{padding-top:20px}.intro h1{font-size:36px}.section,.project{break-inside:avoid}footer{padding-top:20px}}
+  </style>
+</head>
+<body>
+  <header><nav aria-label="페이지 메뉴"><span class="brand">RESUME / ENGINEERING</span><span class="badge">SAMPLE · 실습용</span><a href="/oauth2/sign_out">사이트 로그아웃</a></nav></header>
+  <main>
+    <section class="intro" aria-labelledby="title">
+      <div><div class="eyebrow">CLOUD & PLATFORM ENGINEERING</div><h1 id="title">안정적인 서비스의<br>기반을 만드는 엔지니어.</h1><p>인프라 구성부터 배포, 인증, 데이터 저장까지 이어지는 과정을 직접 만들고 설명하는 샘플 포트폴리오입니다.</p><div class="notice"><strong>이 페이지는 샘플 이력서입니다.</strong><br>실제 지원자의 경력·학력·자격·연락처를 나타내지 않습니다. 개인 이력서는 추후 관리자가 교체합니다.</div></div>
+      <dl class="summary"><dt>이름</dt><dd>샘플 지원자</dd><dt>관심 직무</dt><dd>Cloud / Platform Engineer</dd><dt>문서 상태</dt><dd>면접 환경 검증용 샘플</dd><dt>공개 범위</dt><dd>인증된 열람자 · 읽기 전용</dd></dl>
+    </section>
+    <section class="section"><h2>소개</h2><div><p>서비스가 배포되고 운영되는 전체 흐름을 이해하는 것을 목표로 합니다. 작은 실습 환경에서도 구성의 근거, 장애 원인, 복구 절차를 설명할 수 있도록 기록합니다.</p><p class="detail">아래 프로젝트는 이 웹사이트를 제공하는 실습 구성에 대한 설명입니다. 개인의 재직 경력이나 수행 실적을 주장하지 않습니다.</p></div></section>
+    <section class="section"><h2>학습 기술</h2><ul class="tags" aria-label="실습에 사용한 기술"><li>Linux</li><li>Kubernetes</li><li>Kubespray</li><li>Cilium</li><li>Argo CD</li><li>Keycloak</li><li>Rook-Ceph</li><li>PostgreSQL</li><li>Git</li></ul></section>
+    <section class="section"><h2>실습 프로젝트</h2><div><article class="project"><div class="meta">01 / CONTAINER PLATFORM</div><h3>Kubernetes 기반 이력서 서비스</h3><p class="detail">Control Plane 1대와 Worker 2대에 서비스를 배치하고, Cilium Gateway를 통해 HTTPS 웹 요청을 전달하는 환경입니다.</p><ul><li>Git에 선언한 애플리케이션 구성을 Argo CD로 동기화합니다.</li><li>Keycloak 로그인과 열람 권한을 확인한 요청만 웹서비스에 전달합니다.</li><li>문서는 Ceph 볼륨에 보관하고 웹 컨테이너에는 읽기 전용으로 연결합니다.</li></ul></article><article class="project"><div class="meta">02 / OPERATIONS</div><h3>검증과 장애 기록</h3><p class="detail">인증되지 않은 접근 차단, Pod 재생성 후 데이터 유지, 계정 권한 분리와 읽기 전용 접근을 검증하는 실습입니다.</p><ul><li>VM 시간 차이로 발생하는 로그인 토큰 오류와 시간 동기화의 관계를 확인합니다.</li><li>서비스 상태와 저장소 상태를 구분해 운영 절차를 정리합니다.</li></ul></article></div></section>
+    <section class="section"><h2>경력·학력·자격</h2><div><p>실제 이력서로 교체할 때 작성합니다.</p><p class="detail">이 샘플에는 가상의 회사명, 재직 기간, 학위 또는 자격증을 기재하지 않았습니다.</p></div></section>
+    <section class="section"><h2>연락처</h2><p class="detail">샘플 페이지에는 개인 연락처를 공개하지 않습니다.</p></section>
+  </main>
+  <footer><span>Sample resume · Interview lab</span><span>이 페이지는 열람만 가능합니다. 수정·삭제 기능은 제공하지 않습니다.</span></footer>
+</body>
+</html>
