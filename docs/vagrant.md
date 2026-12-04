@@ -92,7 +92,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab resume
 | `smoke` | 테스트 Pod·Service·Gateway·HTTPRoute 배포 후 내부/Windows HTTP 확인 |
 | `platform` | NTP 확인 → PostgreSQL 전용 디스크 준비 → Argo CD·Keycloak·HTTPS 설치 → SSO 검증·접속 정보 내보내기 |
 | `resume` | Rook·CSI·Ceph·Dashboard → PVC 최초 복사 → Keycloak 이력서 로그인 → Argo CD Application → 전체 검증 |
-| `resume-publish` | 기존 이력서를 백업하고 수정한 단일 HTML을 Ceph에 게시·검증하는 명시적 관리자 작업 |
+| `resume-publish` | 기존 이력서를 백업하고 비공개 HTML·PDF를 Ceph에 게시·검증하는 명시적 관리자 작업 |
 | `deploy` | validate → up → cluster → smoke 순서로 실행 |
 | `status` | Vagrant VM 상태 확인 |
 | `ssh` | 기본 Bastion 접속, `-Machine cp1` 등 지정 가능 |

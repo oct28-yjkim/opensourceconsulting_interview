@@ -1,6 +1,6 @@
-# 샘플 이력서·Rook-Ceph 실습
+# 이력서·PDF 열람·Rook-Ceph 실습
 
-2026-12-05 현재 Vagrant의 기존 Kubernetes 위에 배포했다. 이력서는 실제 경력·학력·연락처를 포함하지 않는 **실습용 샘플**이다. `service-resume`은 이력서 웹 Pod가 사용하는 **Kubernetes ServiceAccount 이름**이며, 애플리케이션 이름이나 사람이 로그인하는 계정 이름이 아니다.
+2026-12-05 현재 Vagrant의 기존 Kubernetes 위에 배포했다. Git에는 실제 경력·학력·연락처를 포함하지 않는 **실습용 샘플**만 보관한다. 실제 이력서는 Git에서 제외한 `.local/resume-content`에서 읽어 로그인 웹사이트에 별도로 게시한다. `service-resume`은 이력서 웹 Pod가 사용하는 **Kubernetes ServiceAccount 이름**이며, 애플리케이션 이름이나 사람이 로그인하는 계정 이름이 아니다.
 
 ## 접속
 
@@ -103,15 +103,17 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab halt
 
 ## 실제 이력서로 교체
 
-WSL 원본의 `apps/resume/index.html`을 수정한다. 현재 형태는 외부 파일이 필요 없는 단일 HTML이며, 사진·CSS 등 별도 자산과 PDF 업로드 처리는 아직 지원하지 않는다. 공개 GitHub 저장소이므로 실제 연락처 등 비공개 정보가 있으면 원본을 그대로 커밋하지 않는다.
+WSL 프로젝트의 `.local/resume-content/`에 `index.html`과 선택적인 `resume.pdf`를 둔다. 이 폴더는 `.gitignore`로 제외하며 디렉터리 권한은 0700, 파일 권한은 0600으로 관리한다. `lab.ps1`은 이 폴더의 HTML이 있으면 공개 샘플보다 우선하여 사용한다. 폴더가 없을 때는 `apps/resume/index.html`의 샘플을 사용한다. 실제 연락처·경력·PDF는 공개 GitHub에 커밋하지 않는다.
 
-관리자가 수정한 내용을 반영하려면 Windows에서 명시적으로 실행한다.
+PDF는 최대 16 MiB이며 원본 바이트를 바꾸지 않는다. 웹페이지는 같은 출처의 `/resume.pdf`를 iframe으로 표시하고 새 창 보기·다운로드 링크를 제공한다. `/resume.pdf`도 동일한 OAuth2 Proxy 인증을 거치며, PDF에만 `X-Frame-Options: SAMEORIGIN`을 적용한다. 홈페이지의 외부 프레임 삽입은 계속 차단한다. PDF를 표시하는 UI와 인쇄·다운로드 기능은 브라우저의 PDF 뷰어를 사용한다.
+
+현재 PC의 비공개 원본 위치는 `/home/yjkim/work/opensourceconsulting_interview/.local/resume-content`이다. 관리자가 수정한 내용을 반영하려면 Windows에서 명시적으로 실행한다.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab resume-publish
 ```
 
-현재 파일을 Bastion의 `~/.local/share/interview-lab/web/resume/backup-<SHA256>.html`에 권한 0600으로 먼저 보관한다. 짧게 실행되는 관리자 Job이 임시 파일에 새 HTML을 쓰고 권한을 설정한 뒤 atomic rename으로 교체한다. 웹 컨테이너의 읽기 전용 설정은 유지된다. 게시 후 HTTPS 응답의 SHA256과 Ceph 파일의 일치, 인증·권한을 재검증한다. 백업은 같은 실습 환경 안의 복사본이며 외부 재해 복구 백업이 아니다.
+현재 파일을 Bastion의 `~/.local/share/interview-lab/web/resume/backup-<SHA256>.html` 또는 `.pdf`에 권한 0600으로 먼저 보관한다. PDF는 Kubernetes ConfigMap 크기 한계를 피하도록 짧게 실행되는 관리자 Job에 바이너리 스트림으로 전달하고 SHA256을 확인한다. PDF와 HTML은 각각 임시 파일에 쓴 뒤 atomic rename으로 교체한다. 두 파일 전체를 하나의 트랜잭션으로 교체하는 것은 아니다. 웹 컨테이너의 읽기 전용 설정은 유지된다. 게시 후 HTML·PDF HTTPS 응답의 SHA256, 익명 PDF 접근 차단, 쓰기·삭제 차단을 검증한다. 개인 PDF를 게시한 뒤 비공개 원본 폴더가 사라지면 자동으로 샘플로 되돌리지 않고 중단한다. 백업은 같은 실습 환경 안의 복사본이며 외부 재해 복구 백업이 아니다.
 
 이력서 HTML의 Git 변경만으로 PVC 내용을 자동 교체하지 않는다. Argo CD가 자동 동기화하는 것은 `gitops/vagrant/resume`의 Deployment·Service·정책·Route 등이며 콘텐츠 교체는 위의 관리자 작업이다. 이 구분은 웹 애플리케이션에 쓰기 권한을 부여하지 않기 위한 것이다.
 
@@ -127,7 +129,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab resume-publish
 | Ceph 배치 | MON 1, MGR 1, OSD 1 · Worker 1 |
 | 이력서 저장소 | 20 GiB OSD에서 1 GiB PVC 할당 · replica 1 |
 
-CephFS·RGW·Prometheus·Grafana는 설치하지 않았다. 파일 하나를 제공하는 데는 RBD ext4 볼륨으로 충분하다. 파일이 작아도 Ceph와 CSI의 상시 실행 비용은 존재한다. 이 구성은 최소 실습용이며 Ceph 권장 운영용 HA 구성이 아니다.
+CephFS·RGW·Prometheus·Grafana는 설치하지 않았다.
+
+**Dashboard의 Prometheus 그래프는 현재 사용할 수 없다.** `PROMETHEUS_API_HOST`가 빈 값이라 지표 화면에서 `Invalid URL '/api/v1/query_range': No schema supplied` 또는 `Could not reach Prometheus API`가 나타날 수 있다. 이는 저장소 경로의 오류와 구분해야 한다. 실제 CephCluster `Ready`, PVC `Bound`, 파일 SHA256 검증으로 데이터 경로를 확인했다. 그래프를 사용하려면 Prometheus를 배포·수집 설정하고 Dashboard에 `http://<service>:9090` 형식의 API 주소를 연결해야 한다. 현재 검증한 Dashboard 범위는 페이지 응답과 관리자 로그인이며 지표 그래프는 포함하지 않는다. [Ceph Dashboard Prometheus 연동](https://docs.ceph.com/en/tentacle/mgr/dashboard/)
+
+ 파일 하나를 제공하는 데는 RBD ext4 볼륨으로 충분하다. 파일이 작아도 Ceph와 CSI의 상시 실행 비용은 존재한다. 이 구성은 최소 실습용이며 Ceph 권장 운영용 HA 구성이 아니다.
 
 현재 CephCluster는 `Ready`, PVC는 `Bound`이고 health는 `HEALTH_WARN`이다. 실제 경고를 숨기거나 비활성화하지 않았다.
 

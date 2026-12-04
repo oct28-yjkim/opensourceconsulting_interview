@@ -4,13 +4,13 @@
 
 - [1차 Vagrant 실행 가이드](docs/vagrant.md)
 - [Argo CD·Keycloak 웹 접속과 운영](docs/platform.md)
-- [샘플 이력서·Rook-Ceph·검증 결과](docs/resume.md)
+- [이력서·PDF·Rook-Ceph·검증 결과](docs/resume.md)
 - [2차 AWS 아키텍처 기준안](docs/architecture.md)
 - [공통 Kubespray 설정](kubespray/group_vars/k8s_cluster.yml)
 
 기본 로컬 구성은 Control Plane 1대, Worker 2대, Bastion 1대이며 VM 메모리 합계는 19 GiB다. Cilium Gateway API가 Worker 1에서 HTTPS 요청을 받아 이력서, Argo CD, Keycloak, Ceph Dashboard로 전달한다. 이력서는 Keycloak 로그인 후 열람하며, `service-resume` ServiceAccount로 실행되는 Nginx가 Ceph의 파일을 읽기 전용으로 제공한다. Argo CD도 Keycloak SSO를 사용한다. Keycloak 데이터는 Worker 2의 별도 디스크에 PostgreSQL로 저장한다.
 
-현재 샘플 이력서: **https://192.168.56.11:8443/** · 계정 `viewer`. 비밀번호는 `%LOCALAPPDATA%\InterviewLab\vagrant\.generated\web-access.json`의 `resume_viewer` 항목에서 확인한다. 이 주소는 현재 PC의 host-only 주소이며 인터넷에 공개되지 않았다. 인증서 신뢰 설정은 [웹 플랫폼 가이드](docs/platform.md)를 참고한다.
+이력서 웹사이트: **https://192.168.56.11:8443/** · 계정 `viewer`. 비밀번호는 `%LOCALAPPDATA%\InterviewLab\vagrant\.generated\web-access.json`의 `resume_viewer` 항목에서 확인한다. 이 주소는 현재 PC의 host-only 주소이며 인터넷에 공개되지 않았다. 인증서 신뢰 설정은 [웹 플랫폼 가이드](docs/platform.md)를 참고한다.
 
 ```text
 opensourceconsulting_interview/
@@ -19,7 +19,8 @@ opensourceconsulting_interview/
 │  ├─ platform.md             # HTTPS·Argo CD·Keycloak·PostgreSQL
 │  ├─ resume.md               # 이력서·Ceph·읽기 전용 보호·검증
 │  └─ architecture.md         # AWS 단계의 목표 구조
-├─ apps/resume/              # 교체 가능한 샘플 이력서 HTML
+├─ apps/resume/              # 공개 가능한 샘플 이력서 HTML
+├─ .local/resume-content/    # 비공개 실제 HTML·PDF (Git 제외)
 ├─ gitops/vagrant/resume/     # Argo CD가 동기화하는 애플리케이션 설정
 ├─ kubespray/group_vars/      # 로컬과 AWS에서 재사용할 설정
 └─ vagrant/

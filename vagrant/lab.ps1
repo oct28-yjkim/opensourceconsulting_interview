@@ -64,13 +64,20 @@ function Stage-Lab {
     New-Item -ItemType Directory -Force -Path $groups | Out-Null
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'kubespray\group_vars\k8s_cluster.yml') -Destination $groups -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'lab.json') -Destination (Join-Path $runtimeRoot 'payload\lab.json') -Force
-    foreach ($pair in @(@('apps\resume','payload\resume\content'), @('gitops\vagrant\resume','payload\resume\gitops'))) {
+    $privateContent = Join-Path $sourceRoot '.local\resume-content'
+    $contentSource = if (Test-Path -LiteralPath (Join-Path $privateContent 'index.html')) { '.local\resume-content' } else { 'apps\resume' }
+    foreach ($pair in @(@($contentSource,'payload\resume\content'), @('gitops\vagrant\resume','payload\resume\gitops'))) {
         $from = Join-Path $sourceRoot $pair[0]
         $to = Join-Path $runtimeRoot $pair[1]
         if (Test-Path -LiteralPath $from) {
             New-Item -ItemType Directory -Force -Path $to | Out-Null
-            Get-ChildItem -LiteralPath $from -File | Where-Object { $_.Extension -in @('.html','.css','.js','.yaml','.yml') } | ForEach-Object {
+            Get-ChildItem -LiteralPath $from -File | Where-Object { $_.Extension -in @('.html','.css','.js','.yaml','.yml','.pdf') } | ForEach-Object {
                 Copy-Item -LiteralPath $_.FullName -Destination $to -Force
+            }
+            if ($pair[1] -eq 'payload\resume\content') {
+                # The manifest distinguishes selected content from stale files in the runtime.
+                $hasPdf = Test-Path -LiteralPath (Join-Path $from 'resume.pdf')
+                [IO.File]::WriteAllText((Join-Path $to 'selection.json'), (@{pdf=$hasPdf} | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
             }
         }
     }

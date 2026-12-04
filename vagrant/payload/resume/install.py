@@ -155,6 +155,8 @@ def seed_content(replace=False):
     pvc['metadata']['namespace']='resume'
     p.apply(pvc)
     wait_json(['-n','resume','get','pvc','resume-content'],lambda v:v.get('status',{}).get('phase')=='Bound','Ceph PVC')
+    from pdf_content import publish_pdf
+    publish_pdf(replace=replace)
     content=(ROOT/'content/index.html').read_text()
     digest=hashlib.sha256(content.encode()).hexdigest()
     name='resume-content-seed-'+digest[:10]+'-'+secrets.token_hex(3)

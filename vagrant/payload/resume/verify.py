@@ -94,7 +94,8 @@ done'''
 def main():
     access=json.loads((p.STATE/'web-access.json').read_text())
     client=browser()
-    for path in ['/', '/index.html']:
+    pdf_hash=p.STATE/'resume/pdf-sha256'
+    for path in ['/', '/index.html']+(['/resume.pdf'] if pdf_hash.exists() else []):
         with client.open(p.BASE+path,timeout=30) as response:
             raw=response.read().decode()
             assert 'kc-form-login' in raw and 'Sample resume · Interview lab' not in raw
@@ -105,6 +106,18 @@ def main():
     assert hashlib.sha256(raw).hexdigest()==expected, 'Served content differs from Ceph seed'
     client=browser()
     sign_in(client,'/','viewer',access['resume_viewer']['password'])
+    if pdf_hash.exists():
+        with client.open(p.BASE+'/resume.pdf',timeout=30) as response:
+            pdf=response.read()
+            assert response.headers.get_content_type()=='application/pdf'
+            assert response.headers.get('X-Frame-Options')=='SAMEORIGIN'
+            assert 'no-store' in response.headers.get('Cache-Control','')
+        assert pdf.startswith(b'%PDF-') and hashlib.sha256(pdf).hexdigest()==pdf_hash.read_text().strip()
+        with client.open(urllib.request.Request(p.BASE+'/resume.pdf',headers={'Range':'bytes=0-31'}),timeout=20) as response:
+            assert response.status==206 and response.read()==pdf[:32], 'PDF range requests failed'
+        for method in ['PUT','DELETE']:
+            denied(lambda:client.open(urllib.request.Request(p.BASE+'/resume.pdf',data=b'change',method=method),timeout=20))
+        print('PASS PDF authentication, original bytes, same-origin framing and write/delete rejection',flush=True)
     for method in ['POST','PUT','DELETE']:
         denied(lambda:client.open(urllib.request.Request(p.BASE+'/index.html',data=b'change',method=method),timeout=20))
     print('PASS viewer login, exact Ceph file, and HTTP write/delete rejection',flush=True)
@@ -150,6 +163,12 @@ def main():
         result=json.load(response)
         assert result.get('token') and result.get('username')=='admin'
     print('PASS Ceph RBD PVC and dashboard administrator login',flush=True)
+    request=urllib.request.Request(p.BASE+'/ceph-dashboard/api/settings/prometheus_api_host',
+        headers={'Authorization':'Bearer '+result['token'],'Accept':'application/vnd.ceph.api.v1.0+json'})
+    with browser().open(request,timeout=20) as response:
+        monitoring=json.load(response)
+    if not monitoring['value']:
+        print('INFO Prometheus is not configured; dashboard metric charts are unavailable.',flush=True)
 
 
 if __name__=='__main__':
