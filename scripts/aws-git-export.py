@@ -4,15 +4,18 @@ import pathlib
 import re
 import subprocess
 
-root=pathlib.Path('/home/yjkim/work/opensourceconsulting_interview-aws')
+root=pathlib.Path(__file__).resolve().parent.parent
 def git(*args):
     return subprocess.check_output(['git',*args],cwd=root,text=True).strip()
-parent=(root/'.local/github-head').read_text().strip() if (root/'.local/github-head').exists() else git('rev-parse','37eaae8')
-names=git('diff','--cached',parent,'--name-only').splitlines()
+parent=(root/'.local/github-head').read_text().strip() if (root/'.local/github-head').exists() else git('rev-parse','HEAD')
+names=git('diff','--cached','--no-renames',parent,'--name-only').splitlines()
 entries=[]
 for name in names:
     assert not re.search(r'(^|/)(\.local|\.tools|\.cache|\.venv|\.terraform)/',name)
     assert not name.endswith(('.pdf','.dump','.tfstate','.tfvars.json','.key','.pem'))
+    if not git('ls-files','-s','--',name):
+        entries.append({'path':name,'mode':'100644','type':'blob','sha':None})
+        continue
     content=subprocess.check_output(['git','show',':'+name],cwd=root).decode()
     assert not re.search(r'\b(?:AKIA|ASIA)[A-Z0-9]{16}\b',content)
     assert not re.search(r'^-----BEGIN (?:OPENSSH |RSA |EC )?PRIVATE KEY-----',content,re.M)

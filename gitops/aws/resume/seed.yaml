@@ -1,0 +1,40 @@
+# 새 PVC에만 샘플을 넣는다. 실제 이력서가 있으면 수정하지 않는다.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: resume-seed
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "-5"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: worker2}
+      securityContext: {runAsNonRoot: true, runAsUser: 101, runAsGroup: 101, fsGroup: 101, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: seed
+          image: busybox:1.37.0
+          command:
+            - sh
+            - -ec
+            - |
+              if [ ! -e /content/index.html ]; then
+                cp /sample/index.html /content/.index.seed
+                chmod 0444 /content/.index.seed
+                mv /content/.index.seed /content/index.html
+              fi
+              test -s /content/index.html
+              echo 'Resume content ready; existing files preserved.'
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
+          volumeMounts:
+            - {name: content, mountPath: /content}
+            - {name: sample, mountPath: /sample, readOnly: true}
+      volumes:
+        - {name: content, persistentVolumeClaim: {claimName: resume-content}}
+        - {name: sample, configMap: {name: resume-sample}}

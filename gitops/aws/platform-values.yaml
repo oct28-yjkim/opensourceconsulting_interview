@@ -1,0 +1,11 @@
+baseURL: https://52.79.136.74
+edgeIP: 10.42.10.11
+gatewayPort: 443
+publicManagement: false
+adminBaseURL: http://keycloak.keycloak.svc.cluster.local:8080
+adminFrontendURL: http://127.0.0.1:18081/auth
+cephAES256K: true
+acme:
+  enabled: true
+  publicIP: 52.79.136.74
+  image: certbot/certbot:v5.4.0@sha256:c23159d30afdd9c97960578aa4654f5901de6cae394958f894074dedd55e599d

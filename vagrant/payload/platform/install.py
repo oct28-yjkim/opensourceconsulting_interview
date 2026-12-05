@@ -153,15 +153,14 @@ def make_secret(name, namespace, values, secret_type='Opaque', labels=None):
 
 def assert_postgres_storage():
     storage = kubectl('get','storageclass','rook-resume-rbd','--ignore-not-found','-o','json',capture=True)
-    if not storage.strip():
-        raise RuntimeError('Ceph storage is required: run lab.ps1 storage before platform')
-    assert json.loads(storage)['provisioner']=='rook-ceph.rbd.csi.ceph.com'
+    if storage.strip():
+        assert json.loads(storage)['provisioner']=='rook-ceph.rbd.csi.ceph.com'
     existing=kubectl('-n','keycloak','get','statefulset','postgres','--ignore-not-found','-o','json',capture=True)
     if existing.strip():
         pod=json.loads(existing)['spec']['template']['spec']
         claim=next(v for v in pod['volumes'] if v['name']=='data')['persistentVolumeClaim']['claimName']
         if claim!='postgres-data-ceph':
-            raise RuntimeError('Existing PostgreSQL uses another PVC; run lab.ps1 pg-ceph to migrate safely')
+            raise RuntimeError('Existing PostgreSQL uses another PVC; migrate its data before GitOps adoption')
 
 
 def install_argocd(credentials):
@@ -211,7 +210,9 @@ def install_argocd(credentials):
                                  '?id_token_hint={{token}}&post_logout_redirect_uri={{logoutRedirectURL}}',
                     'rootCA': (STATE / 'ca.crt').read_text()}
             obj['data'] = {'url': BASE + '/argocd', 'oidc.config': yaml.safe_dump(oidc),
-                           'admin.enabled': 'true', 'users.anonymous.enabled': 'false'}
+                           'admin.enabled': 'true', 'users.anonymous.enabled': 'false',
+                           'application.resourceTrackingMethod': 'annotation'}
+            obj['data'].update(yaml.safe_load((ROOT/'health.yaml').read_text()))
         if kind == 'ConfigMap' and name == 'argocd-rbac-cm':
             obj['data'] = {'policy.default': 'role:no-access',
                            'policy.csv': 'g, argocd-admins, role:admin\n', 'scopes': '[groups]'}
@@ -264,168 +265,142 @@ def login(username, password):
                  'username': username, 'password': password}, form=True)['access_token']
 
 
-def configure_keycloak(credentials):
-    try:
-        token = login('lab-admin', credentials['keycloak_admin_password'])
-    except urllib.error.HTTPError as error:
-        if error.code not in (400, 401):
-            raise
-        token = login('bootstrap-admin', credentials['keycloak_bootstrap_password'])
-    master = '/auth/admin/realms/master'
-    users = http(master + '/users?username=lab-admin&exact=true', token=token)
-    if not users:
-        http(master + '/users', 'POST', {'username': 'lab-admin', 'enabled': True,
-             'email': 'lab-admin@interview.invalid', 'emailVerified': True,
-             'firstName': 'Lab', 'lastName': 'Admin',
-             'credentials': [{'type': 'password', 'value': credentials['keycloak_admin_password'],
-                              'temporary': False}]}, token)
-        users = http(master + '/users?username=lab-admin&exact=true', token=token)
-        role = http(master + '/roles/admin', token=token)
-        http(master + f'/users/{users[0]["id"]}/role-mappings/realm', 'POST', [role], token)
-    token = login('lab-admin', credentials['keycloak_admin_password'])
-    if CONFIG.get('keycloak_admin_url'):
-        # Keep master-realm browser authentication on the private admin tunnel.
-        master_realm=http(master,token=token)
-        attributes=master_realm.get('attributes',{})
-        attributes['frontendUrl']=CONFIG['keycloak_admin_url']+'/auth'
-        http(master,'PUT',{'attributes':attributes},token)
-        token=login('lab-admin',credentials['keycloak_admin_password'])
-    realms = http('/auth/admin/realms', token=token)
-    if not any(r['realm'] == REALM for r in realms):
-        http('/auth/admin/realms', 'POST', {'realm': REALM, 'enabled': True, 'sslRequired': 'all',
-             'registrationAllowed': False, 'resetPasswordAllowed': False}, token)
-    prefix = f'/auth/admin/realms/{REALM}'
-    groups = http(prefix + '/groups?search=argocd-admins&exact=true', token=token)
-    if not groups:
-        http(prefix + '/groups', 'POST', {'name': 'argocd-admins'}, token)
-        groups = http(prefix + '/groups?search=argocd-admins&exact=true', token=token)
-    client = {'clientId': 'argocd', 'name': 'Argo CD', 'protocol': 'openid-connect',
-              'enabled': True, 'publicClient': False, 'standardFlowEnabled': True,
-              'directAccessGrantsEnabled': False, 'implicitFlowEnabled': False,
-              'serviceAccountsEnabled': False, 'secret': credentials['oidc_client_secret'],
-              'redirectUris': [BASE + '/argocd/auth/callback'], 'webOrigins': [BASE],
-              'attributes': {'post.logout.redirect.uris': BASE + '/argocd'},
-              'defaultClientScopes': ['web-origins', 'acr', 'roles', 'profile', 'email'],
-              'protocolMappers': [{'name': 'groups', 'protocol': 'openid-connect',
-                 'protocolMapper': 'oidc-group-membership-mapper',
-                 'config': {'claim.name': 'groups', 'full.path': 'false', 'id.token.claim': 'true',
-                            'access.token.claim': 'true', 'userinfo.token.claim': 'true'}}]}
-    clients = http(prefix + '/clients?clientId=argocd', token=token)
-    if clients:
-        http(prefix + '/clients/' + clients[0]['id'], 'PUT', client, token)
-    else:
-        http(prefix + '/clients', 'POST', client, token)
-    # A named groups scope lets Argo CD explicitly request group claims.
-    scopes = http(prefix + '/client-scopes', token=token)
-    scope = next((s for s in scopes if s['name'] == 'groups'), None)
-    if scope is None:
-        http(prefix + '/client-scopes', 'POST', {'name': 'groups', 'protocol': 'openid-connect',
-             'attributes': {'include.in.token.scope': 'true', 'display.on.consent.screen': 'false'}}, token)
-        scope = next(s for s in http(prefix + '/client-scopes', token=token) if s['name'] == 'groups')
-    client_id = http(prefix + '/clients?clientId=argocd', token=token)[0]['id']
-    http(prefix + f'/clients/{client_id}/default-client-scopes/{scope["id"]}', 'PUT', token=token)
-    users = http(prefix + '/users?username=operator&exact=true', token=token)
-    if not users:
-        http(prefix + '/users', 'POST', {'username': 'operator', 'enabled': True,
-             'email': 'operator@interview.invalid', 'emailVerified': True,
-             'firstName': 'Interview', 'lastName': 'Operator',
-             'credentials': [{'type': 'password', 'value': credentials['operator_password'],
-                              'temporary': False}]}, token)
-        users = http(prefix + '/users?username=operator&exact=true', token=token)
-    http(prefix + f'/users/{users[0]["id"]}/groups/{groups[0]["id"]}', 'PUT', token=token)
-    for user in http(master + '/users?username=bootstrap-admin&exact=true', token=token):
-        http(master + '/users/' + user['id'], 'DELETE', token=token)
-    print('Keycloak realm, permanent administrator and Argo CD operator configured.', flush=True)
+
+
+
+
+
+
+def resume_credentials():
+    directory = STATE / 'resume'
+    directory.mkdir(mode=0o700, exist_ok=True)
+    target = directory / 'secrets.json'
+    if target.exists():
+        return json.loads(target.read_text())
+    if kubectl('-n','resume','get','secret','resume-auth','--ignore-not-found','-o','name',capture=True).strip():
+        raise RuntimeError('Restore resume/secrets.json before reinstalling')
+    data = {'client_secret':secrets.token_urlsafe(32), 'viewer_password':secrets.token_urlsafe(24),
+            'cookie_secret':base64.urlsafe_b64encode(os.urandom(32)).decode()}
+    private_write(target,json.dumps(data,indent=2)+'\n')
+    return data
+
+
+def projects():
+    repository = CONFIG['repository']
+    specs = {
+        'bootstrap': {'sourceRepos':[repository],
+            'destinations':[{'server':'https://kubernetes.default.svc','namespace':'argocd'}],
+            'clusterResourceWhitelist':[],
+            'namespaceResourceWhitelist':[{'group':'argoproj.io','kind':'Application'}]},
+        'platform': {'sourceRepos':[repository,'https://charts.rook.io/release','https://ceph.github.io/ceph-csi-operator'],
+            'destinations':[{'server':'https://kubernetes.default.svc','namespace':n}
+                            for n in ['rook-ceph','keycloak','platform-gateway','argocd']],
+            'clusterResourceWhitelist':[{'group':g,'kind':k} for g,k in [
+                ('apiextensions.k8s.io','CustomResourceDefinition'),('rbac.authorization.k8s.io','ClusterRole'),
+                ('rbac.authorization.k8s.io','ClusterRoleBinding'),('storage.k8s.io','StorageClass')]],
+            'namespaceResourceWhitelist':[{'group':g,'kind':k} for g,k in [
+                ('','Service'),('','ConfigMap'),('','ServiceAccount'),('','PersistentVolumeClaim'),
+                ('apps','Deployment'),('apps','StatefulSet'),('apps','DaemonSet'),('batch','Job'),('batch','CronJob'),
+                ('rbac.authorization.k8s.io','Role'),('rbac.authorization.k8s.io','RoleBinding'),
+                ('networking.k8s.io','NetworkPolicy'),('cilium.io','CiliumNetworkPolicy'),
+                ('gateway.networking.k8s.io','Gateway'),('gateway.networking.k8s.io','HTTPRoute'),
+                ('ceph.rook.io','CephCluster'),('ceph.rook.io','CephBlockPool'),
+                ('csi.ceph.io','Driver'),('csi.ceph.io','OperatorConfig')]]},
+        'resume': {'sourceRepos':[repository],
+            'destinations':[{'server':'https://kubernetes.default.svc','namespace':'resume'}],
+            'clusterResourceWhitelist':[],
+            'namespaceResourceWhitelist':[{'group':g,'kind':k} for g,k in [
+                ('','ServiceAccount'),('','ConfigMap'),('','Service'),('','PersistentVolumeClaim'),
+                ('apps','Deployment'),('batch','Job'),('networking.k8s.io','NetworkPolicy'),
+                ('cilium.io','CiliumNetworkPolicy'),('gateway.networking.k8s.io','HTTPRoute')]]}}
+    for name,spec in specs.items():
+        apply({'apiVersion':'argoproj.io/v1alpha1','kind':'AppProject',
+               'metadata':{'name':name,'namespace':'argocd'},'spec':spec})
+
+
+def wait_application(name, seconds=2400):
+    deadline = time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        app=json.loads(kubectl('-n','argocd','get','application',name,'-o','json',capture=True))
+        status=app.get('status',{})
+        operation=status.get('operationState',{})
+        if (status.get('sync',{}).get('status')=='Synced' and status.get('health',{}).get('status')=='Healthy'
+                and operation.get('phase')=='Succeeded'):
+            print('Ready: '+name,flush=True)
+            return
+        if operation.get('phase') in ['Failed','Error']:
+            raise RuntimeError(name+' sync failed: '+operation.get('message','inspect Argo CD'))
+        time.sleep(5)
+    raise RuntimeError('Timed out: '+name+'; inspect kubectl -n argocd get applications')
+
+
+def checked_disk():
+    assert LAB.get('environment') == 'aws', 'Use the AWS bootstrap only with AWS inventory'
+    ssh=['ssh','-o','BatchMode=yes','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=15',
+         '-i',LAB.get('ssh_key',str(pathlib.Path.home()/'.ssh/interview-lab'))]
+    target=LAB.get('ssh_user','ubuntu')+'@'+EDGE
+    disk=command(ssh+[target,'sudo python3 - '+str(LAB['nodes']['worker1']['data_disk_gb'])+' '+LAB['ceph_volume_id']],
+                 (PAYLOAD/'resume/check-ceph-disk.py').read_text(),capture=True).strip()
+    assert disk.startswith('/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_')
+    for node in ('cp1','worker1','worker2'):
+        remote=LAB.get('ssh_user','ubuntu')+'@'+LAB['nodes'][node]['ip']
+        assert command(ssh+[remote,'timedatectl show -p NTPSynchronized --value'],capture=True).strip()=='yes', 'Node clock is not synchronized'
+        if node!='cp1':
+            command(ssh+[remote,'sudo modprobe rbd'])
+    return disk
 
 
 def main():
-    command([str(PAYLOAD / '.venv/bin/python'), str(PAYLOAD / 'verify-lab.py'), '--stage', 'storage', '--wait', '60'])
+    disk=checked_disk()
+    kubectl('wait','nodes','--all','--for=condition=Ready','--timeout=120s')
     assert_postgres_storage()
-    credentials = ensure_state()
+    for namespace in ('argocd','rook-ceph','keycloak','platform-gateway','resume'):
+        labels={'lab.interview/web-exposed':'true','app.kubernetes.io/managed-by':'interview-lab'}
+        if namespace in ('rook-ceph','resume'):
+            labels['pod-security.kubernetes.io/enforce']='privileged' if namespace=='rook-ceph' else 'restricted'
+        apply({'apiVersion':'v1','kind':'Namespace','metadata':{'name':namespace,'labels':labels}})
+    credentials=ensure_state()
+    resume=resume_credentials()
+    existing_tls=kubectl('-n','platform-gateway','get','secret','platform-tls','--ignore-not-found','-o','name',capture=True)
+    if not existing_tls.strip():
+        command([str(PAYLOAD/'.venv/bin/python'),str(PAYLOAD/'aws/certificates.py'),'--bootstrap'])
     ensure_certificates()
-    apply([{'apiVersion': 'v1', 'kind': 'Namespace', 'metadata': {'name': name,
-            'labels': {'lab.interview/web-exposed': 'true', 'app.kubernetes.io/managed-by': 'interview-lab'}}}
-           for name in ['platform-gateway', 'keycloak', 'argocd']])
-    apply(make_secret('platform-credentials', 'keycloak', {k: credentials[k] for k in [
-        'postgres_admin_password', 'keycloak_db_password', 'keycloak_bootstrap_password']}))
-    apply(make_secret('platform-tls', 'platform-gateway', {
-        'tls.crt': (STATE / 'gateway.crt').read_text(), 'tls.key': (STATE / 'gateway.key').read_text()},
-        secret_type='kubernetes.io/tls'))
-    text = (ROOT / 'resources.yaml').read_text()
-    for key, value in {'POSTGRES_IMAGE': CONFIG['postgres_image'], 'KEYCLOAK_IMAGE': CONFIG['keycloak_image'],
-                       'BASE_URL': BASE, 'EDGE_IP': EDGE}.items():
-        text = text.replace('__' + key + '__', value)
-    objects = list(yaml.safe_load_all(text))
-    if LAB.get('environment') == 'aws':
-        for obj in objects:
-            if obj['kind'] == 'Gateway':
-                obj['spec']['listeners'][0]['port'] = CONFIG['gateway_port']
-            if obj['kind'] == 'HTTPRoute' and obj['metadata']['name'] == 'keycloak':
-                rule = obj['spec']['rules'][0]
-                rule['matches'] = [{'path': {'type': 'PathPrefix', 'value': path}} for path in
-                    [f'/auth/realms/{REALM}', '/auth/resources', '/auth/js']]
-                values = {'X-Forwarded-Host': urllib.parse.urlsplit(BASE).netloc,
-                          'X-Forwarded-Port': str(CONFIG['gateway_port'])}
-                for header in rule['filters'][0]['requestHeaderModifier']['set']:
-                    if header['name'] in values:
-                        header['value'] = values[header['name']]
-            if obj['kind'] == 'Deployment' and obj['metadata']['name'] == 'keycloak':
-                env = obj['spec']['template']['spec']['containers'][0]['env']
-                for item in env:
-                    if item['name'] == 'KC_PROXY_TRUSTED_ADDRESSES':
-                        item['value'] += ',127.0.0.1/32'
-                env.append({'name': 'KC_HOSTNAME_ADMIN', 'value': CONFIG['keycloak_admin_url'] + '/auth'})
-    migration = STATE / 'migration/keycloak.dump'
-    restore = migration.exists() and not (STATE / 'migration/restored').exists()
-    if restore:
-        for obj in objects:
-            if obj['kind'] == 'Deployment' and obj['metadata']['name'] == 'keycloak':
-                obj['spec']['replicas'] = 0
-    # Start storage and identity while Argo CD's image is downloaded on worker1.
-    apply(objects)
+    apply(make_secret('platform-credentials','keycloak',{k:credentials[k] for k in
+        ('postgres_admin_password','keycloak_db_password','keycloak_bootstrap_password')}))
+    identity={k:v for k,v in {**credentials,**resume}.items() if k in (
+        'keycloak_admin_password','keycloak_bootstrap_password','operator_password','oidc_client_secret','client_secret','viewer_password')}
+    apply(make_secret('identity-bootstrap','keycloak',{'credentials.json':json.dumps(identity),
+        'ca.crt':(STATE/'ca.crt').read_text()}))
+    apply(make_secret('resume-auth','resume',{'client-secret':resume['client_secret'],'cookie-secret':resume['cookie_secret']}))
+    apply({'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':'interview-ca','namespace':'resume'},
+           'data':{'ca.crt':(STATE/'ca.crt').read_text()}})
     install_argocd(credentials)
-    kubectl('-n', 'keycloak', 'rollout', 'status', 'statefulset/postgres', '--timeout=600s')
-    if restore:
-        result = subprocess.run([KUBECTL, '-n', 'keycloak', 'exec', '-i', 'postgres-0', '--',
-            'pg_restore', '--clean', '--if-exists', '--no-owner', '--exit-on-error',
-            '-U', 'keycloak', '-d', 'keycloak'], input=migration.read_bytes(), capture_output=True)
-        private_write(STATE / 'migration/restore.log', result.stderr.decode(errors='replace'))
-        if result.returncode:
-            raise RuntimeError('PostgreSQL logical restore failed; inspect the private migration log')
-        counts = kubectl('-n', 'keycloak', 'exec', 'postgres-0', '--', 'psql', '-U', 'postgres',
-            '-d', 'keycloak', '-At', '-c',
-            'SELECT (SELECT count(*) FROM realm),(SELECT count(*) FROM user_entity),(SELECT count(*) FROM client);',
-            capture=True).strip()
-        assert counts == (STATE / 'migration/source-counts.txt').read_text().strip(), \
-            'Restored Keycloak realm/user/client counts differ from the source backup'
-        print('PASS restored realm/user/client counts match the source backup: ' + counts, flush=True)
-        private_write(STATE / 'migration/restored', dt.datetime.now(dt.timezone.utc).isoformat() + '\n')
-        kubectl('-n', 'keycloak', 'scale', 'deployment/keycloak', '--replicas=1')
-        print('PostgreSQL logical backup restored before starting Keycloak.', flush=True)
-    kubectl('-n', 'keycloak', 'rollout', 'status', 'deployment/keycloak', '--timeout=900s')
-    kubectl('-n', 'platform-gateway', 'wait', 'gateway/platform', '--for=condition=Programmed', '--timeout=180s')
-    for attempt in range(30):
-        try:
-            http('/auth/realms/master/.well-known/openid-configuration')
-            break
-        except (urllib.error.URLError, TimeoutError):
-            if attempt == 29:
-                raise
-            time.sleep(2)
-    configure_keycloak(credentials)
-    for kind, name in [('statefulset', 'argocd-application-controller'), ('deployment', 'argocd-redis'),
-                       ('deployment', 'argocd-repo-server'), ('deployment', 'argocd-server')]:
-        kubectl('-n', 'argocd', 'rollout', 'status', f'{kind}/{name}', '--timeout=600s')
-    access = json.loads((STATE / 'web-access.json').read_text()) if (STATE / 'web-access.json').exists() else {}
-    access.update({'argocd_url': BASE + '/argocd/', 'keycloak_admin_url': CONFIG.get('keycloak_admin_url', BASE) + '/auth/admin/master/console/',
-              'argocd_local': {'username': 'admin', 'password': credentials['argocd_admin_password']},
-              'keycloak_admin': {'username': 'lab-admin', 'password': credentials['keycloak_admin_password']},
-              'argocd_keycloak_login': {'username': 'operator', 'password': credentials['operator_password']}})
-    private_write(STATE / 'web-access.json', json.dumps(access, indent=2) + '\n')
-    admin_base = CONFIG.get('keycloak_admin_url', BASE)
-    print(f'Web platform ready: {BASE}/argocd/ and {admin_base}/auth/admin/master/console/', flush=True)
-    print(f'Credentials stored privately in {STATE}/web-access.json', flush=True)
+    for kind,name in [('statefulset','argocd-application-controller'),('deployment','argocd-repo-server'),
+                      ('deployment','argocd-redis'),('deployment','argocd-server')]:
+        kubectl('-n','argocd','rollout','status',kind+'/'+name,'--timeout=600s')
+    projects()
+    apply({'apiVersion':'argoproj.io/v1alpha1','kind':'Application','metadata':{'name':'lab','namespace':'argocd'},
+        'spec':{'project':'bootstrap','source':{'repoURL':CONFIG['repository'],'targetRevision':CONFIG['git_revision'],
+            'path':'gitops/bootstrap','helm':{'valueFiles':['../aws/bootstrap-values.yaml'],
+                'parameters':[{'name':'cephDisk','value':disk}]}},
+            'destination':{'server':'https://kubernetes.default.svc','namespace':'argocd'},
+            'syncPolicy':{'automated':{'prune':False,'selfHeal':True},'syncOptions':['ServerSideApply=true'],
+                'retry':{'limit':5,'backoff':{'duration':'10s','factor':2,'maxDuration':'2m'}}}}})
+    print('Argo CD owns platform -> resume; waiting for ordered sync and hooks.',flush=True)
+    wait_application('lab')
+    for name in ('platform','resume'):
+        wait_application(name)
+    dashboard=json.loads(kubectl('-n','rook-ceph','get','secret','rook-ceph-dashboard-password','-o','json',capture=True))
+    access={'argocd_url':BASE+'/argocd/','keycloak_admin_url':CONFIG['keycloak_admin_url']+'/auth/admin/master/console/',
+        'argocd_local':{'username':'admin','password':credentials['argocd_admin_password']},
+        'keycloak_admin':{'username':'lab-admin','password':credentials['keycloak_admin_password']},
+        'argocd_keycloak_login':{'username':'operator','password':credentials['operator_password']},
+        'resume_url':BASE+'/','resume_viewer':{'username':'viewer','password':resume['viewer_password']},
+        'ceph_dashboard_url':CONFIG['ceph_dashboard_url']+'/',
+        'ceph_admin':{'username':'admin','password':base64.b64decode(dashboard['data']['password']).decode()}}
+    private_write(STATE/'web-access.json',json.dumps(access,indent=2)+'\n')
+    print('PASS AWS bootstrap complete; credentials and existing data retained',flush=True)
 
 
-if __name__ == '__main__':
+if __name__=='__main__':
     main()

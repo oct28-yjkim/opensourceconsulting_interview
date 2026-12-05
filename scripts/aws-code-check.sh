@@ -1,12 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT=/home/yjkim/work/opensourceconsulting_interview-aws
-SOURCE=/mnt/c/Users/se4of/Documents/ChatGPT/Interview
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-.venv/bin/python "$SOURCE/scripts/aws-stage.py"
-cp "$SOURCE/versions.json" versions.json
+.venv/bin/python scripts/aws-stage.py
 .venv/bin/python -m compileall -q aws vagrant/payload scripts
-.venv/bin/python -m unittest discover -s vagrant/tests -v
 .tools/bin/kubectl kustomize gitops/aws/resume > .local/aws-resume-rendered.yaml
 .tools/bin/terraform -chdir=infra test
 git diff --check

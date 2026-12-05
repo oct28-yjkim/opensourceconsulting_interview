@@ -1,0 +1,107 @@
+# API 설정 코드는 ConfigMap, 비밀번호는 bootstrap이 만든 Secret에 둔다.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: identity-configure
+  namespace: keycloak
+  annotations: {argocd.argoproj.io/sync-wave: "45"}
+data:
+  identity.py: |
+{{ .Files.Get "files/identity.py" | indent 4 }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: identity-configure
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "50"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  template:
+    metadata: {labels: {app: identity-configure}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: worker2}
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: configure
+          image: python:3.12-alpine
+          command: [python, /scripts/identity.py]
+          env:
+            - {name: BASE_URL, value: {{ .Values.baseURL | quote }}}
+            - {name: REALM, value: {{ .Values.realm | quote }}}
+            - {name: ADMIN_BASE_URL, value: {{ .Values.adminBaseURL | quote }}}
+            - {name: ADMIN_FRONTEND_URL, value: {{ .Values.adminFrontendURL | quote }}}
+            - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 96Mi}}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+      volumes:
+        - {name: scripts, configMap: {name: identity-configure}}
+        - {name: credentials, secret: {secretName: identity-bootstrap, defaultMode: 288}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ceph-dashboard-configure
+  namespace: rook-ceph
+  annotations: {argocd.argoproj.io/sync-wave: "65"}
+data:
+  configure.py: |
+    import json
+    import pathlib
+    import urllib.request
+
+    base = 'http://rook-ceph-mgr-dashboard.rook-ceph.svc.cluster.local:7000/ceph-dashboard'
+    def api(path, body, token=None):
+        headers = {'Accept':'application/vnd.ceph.api.v1.0+json', 'Content-Type':'application/json'}
+        if token:
+            headers['Authorization'] = 'Bearer ' + token
+        request = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(), headers=headers,
+                                         method='GET' if body is None else 'POST')
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw = response.read()
+            return json.loads(raw) if raw else None
+
+    password = pathlib.Path('/credentials/password').read_text().strip()
+    token = api('/api/auth', {'username':'admin','password':password})['token']
+    assert api('/api/settings/prometheus_api_host', None, token)['value'] == 'http://interview-prometheus.rook-ceph.svc.cluster.local:9090'
+    print('Rook-managed Ceph Dashboard Prometheus URL verified.')
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ceph-dashboard-configure
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/sync-wave: "70"
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 300
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: worker2}
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: configure
+          image: python:3.12-alpine
+          command: [python, /scripts/configure.py]
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 96Mi}}
+          volumeMounts:
+            - {name: scripts, mountPath: /scripts, readOnly: true}
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+      volumes:
+        - {name: scripts, configMap: {name: ceph-dashboard-configure}}
+        - {name: credentials, secret: {secretName: rook-ceph-dashboard-password, defaultMode: 288}}

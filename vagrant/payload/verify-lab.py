@@ -138,6 +138,11 @@ def platform():
             'HTTPS Gateway is not programmed')
     route('keycloak', 'keycloak')
     route('argocd', 'argocd')
+    if LAB.get('environment') == 'aws':
+        for name in ('lab','platform','resume'):
+            status=get('application',name,'argocd').get('status',{})
+            require(status.get('sync',{}).get('status')=='Synced' and status.get('health',{}).get('status')=='Healthy'
+                    and status.get('operationState',{}).get('phase')=='Succeeded',f'Argo CD {name} is not ready')
     if LAB.get('public_management') is not False:
         route('rook-ceph', 'ceph-dashboard')
 

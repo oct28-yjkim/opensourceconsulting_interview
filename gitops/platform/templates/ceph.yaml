@@ -1,15 +1,32 @@
+# worker1의 전용 디스크로 Ceph 1세트를 만든다. 디스크 경로는 검사 후 치환한다.
 apiVersion: ceph.rook.io/v1
 kind: CephCluster
-metadata: {name: rook-ceph, namespace: rook-ceph}
+metadata:
+  name: rook-ceph
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   cephVersion: {image: quay.io/ceph/ceph:v20.2.4, allowUnsupported: false}
   dataDirHostPath: /var/lib/rook
   security:
     cephx:
+{{- if .Values.cephAES256K }}
+      allowedCiphers: [aes256k]
+      csi: {keyType: aes256k, keyRotationPolicy: KeyGeneration, keyGeneration: 2, keepPriorKeyCountMax: 0}
+{{- else }}
       csi: {keyType: aes}
+{{- end }}
   mon: {count: 1, allowMultiplePerNode: false}
   mgr: {count: 1, allowMultiplePerNode: false}
-  dashboard: {enabled: true, ssl: false, port: 7000, urlPrefix: /ceph-dashboard}
+  dashboard:
+    enabled: true
+    ssl: false
+    port: 7000
+    urlPrefix: /ceph-dashboard
+    prometheusEndpoint: http://interview-prometheus.rook-ceph.svc.cluster.local:9090
+    prometheusEndpointSSLVerify: true
   crashCollector: {disable: true}
   logCollector: {enabled: false}
   # No Prometheus Operator/ServiceMonitor CRDs: standalone Prometheus scrapes the existing Services.
@@ -31,7 +48,7 @@ spec:
     useAllDevices: false
     nodes:
       - name: worker1
-        devices: [{name: __CEPH_DISK__}]
+        devices: [{name: {{ required "cephDisk is required" .Values.cephDisk | quote }}}]
   cephConfig:
     global:
       osd_pool_default_size: '1'
@@ -39,23 +56,40 @@ spec:
       mon_data_avail_warn: '10'
   disruptionManagement: {managePodBudgets: true}
 ---
+# Ceph 관리자가 사용하는 내부 풀. 단일 OSD이므로 복제 수는 1이다.
 apiVersion: ceph.rook.io/v1
 kind: CephBlockPool
-metadata: {name: builtin-mgr, namespace: rook-ceph}
+metadata:
+  name: builtin-mgr
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "20"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   name: .mgr
   replicated: {size: 1, requireSafeReplicaSize: false}
 ---
+# PG·이력서·Prometheus RBD 볼륨이 들어갈 데이터 풀.
 apiVersion: ceph.rook.io/v1
 kind: CephBlockPool
-metadata: {name: resume-pool, namespace: rook-ceph}
+metadata:
+  name: resume-pool
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "20"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   failureDomain: host
   replicated: {size: 1, requireSafeReplicaSize: false}
 ---
+# PVC 요청을 Ceph RBD 볼륨으로 만드는 규칙. Retain은 PVC 삭제 후에도 실제 볼륨을 남긴다.
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
-metadata: {name: rook-resume-rbd}
+metadata:
+  name: rook-resume-rbd
+  annotations:
+    argocd.argoproj.io/sync-wave: "20"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 provisioner: rook-ceph.rbd.csi.ceph.com
 parameters:
   clusterID: rook-ceph
@@ -74,12 +108,20 @@ parameters:
 reclaimPolicy: Retain
 allowVolumeExpansion: true
 volumeBindingMode: Immediate
+{{- if .Values.publicManagement }}
 ---
+# /ceph-dashboard 요청을 Ceph 관리 화면으로 전달한다.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
-metadata: {name: ceph-dashboard, namespace: rook-ceph}
+metadata:
+  name: ceph-dashboard
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   parentRefs: [{name: platform, namespace: platform-gateway, sectionName: https}]
   rules:
     - matches: [{path: {type: PathPrefix, value: /ceph-dashboard}}]
       backendRefs: [{name: rook-ceph-mgr-dashboard, port: 7000}]
+{{- end }}

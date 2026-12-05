@@ -1,0 +1,8 @@
+repository: https://github.com/oct28-yjkim/opensourceconsulting_interview.git
+revision: codex/aws-kubespray
+baseURL: https://52.79.136.74
+edgeIP: 10.42.10.11
+gatewayPort: 443
+cephDisk: ""
+resumePath: gitops/aws/resume
+platformValuesFile: $values/gitops/aws/platform-values.yaml

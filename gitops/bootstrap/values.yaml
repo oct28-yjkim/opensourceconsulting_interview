@@ -1,0 +1,8 @@
+repository: https://github.com/oct28-yjkim/opensourceconsulting_interview.git
+revision: codex/vagrant-lab
+baseURL: https://192.168.56.11:8443
+edgeIP: 192.168.56.11
+gatewayPort: 8443
+# 설치 전 검사한 전용 디스크만 bootstrap이 전달한다.
+cephDisk: ""
+resumePath: gitops/vagrant/resume

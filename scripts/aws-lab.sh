@@ -15,20 +15,15 @@ case "${1:-help}" in
     ssh -F .local/ssh_config bastion '/home/ubuntu/.local/bin/kubectl get nodes -o wide; /home/ubuntu/.local/bin/kubectl get pods -A'
     ;;
   ssh) exec ssh -F .local/ssh_config bastion ;;
-  storage) run_python /opt/interview/resume/storage.py ;;
   certificates-staging) run_python /opt/interview/aws/certificates.py --staging ;;
   certificates) run_python /opt/interview/aws/certificates.py ;;
   certificates-renew-test) run_python /opt/interview/aws/certificates.py --force-renewal ;;
-  platform)
-    if [ ! -f .local/migration-approved ] && [ ! -f .local/fresh-identity-approved ]; then
-      echo 'Choose approved existing-account migration or a fresh identity environment first.'
-      exit 1
-    fi
+  bootstrap|platform)
     run_python /opt/interview/platform/install.py
-    run_python /opt/interview/platform/verify.py
+    run_python /opt/interview/verify-lab.py --stage all --deep
     ;;
-  resume) run_python /opt/interview/resume/install.py; run_python /opt/interview/resume/verify.py ;;
-  monitoring) run_python /opt/interview/resume/monitoring.py ;;
+  resume-publish) run_python /opt/interview/resume/publish.py --replace ;;
+  monitoring) run_python /opt/interview/resume/monitoring.py --verify-only ;;
   verify)
     if [ "${2:-}" = --deep ]; then
       run_python /opt/interview/verify-lab.py --stage all --deep
@@ -44,5 +39,5 @@ case "${1:-help}" in
   keycloak-tunnel)
     exec ssh -F .local/ssh_config -L 127.0.0.1:18081:127.0.0.1:18081 bastion '/home/ubuntu/.local/bin/kubectl -n keycloak port-forward svc/keycloak 18081:8080 --address=127.0.0.1'
     ;;
-  *) echo 'Usage: scripts/aws-lab.sh {status|ssh|storage|certificates-staging|certificates|platform|resume|monitoring|verify [--deep]|ceph-tunnel|keycloak-tunnel}' ;;
+  *) echo 'Usage: scripts/aws-lab.sh {status|ssh|bootstrap|certificates-staging|certificates|resume-publish|monitoring|verify [--deep]|ceph-tunnel|keycloak-tunnel}' ;;
 esac

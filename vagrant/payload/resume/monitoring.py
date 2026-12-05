@@ -89,47 +89,9 @@ def verify(token=None):
     raise RuntimeError('Missing dashboard samples: '+', '.join(pending))
 
 
-def install():
-    from common import verify_stage
-    verify_stage('storage')
-    verify_stage('platform')
-    cluster=json.loads(p.kubectl('-n','rook-ceph','get','cephcluster','rook-ceph','-o','json',capture=True))
-    assert cluster['status']['phase']=='Ready', 'Ceph must be Ready before monitoring installation'
-    fsid=cluster['status']['ceph']['fsid']
-    objects=list(yaml.safe_load_all((ROOT/'monitoring.yaml').read_text().replace('__CEPH_FSID__',fsid)))
-    config=next(o for o in objects if o['kind']=='ConfigMap')
-    deployment=next(o for o in objects if o['kind']=='Deployment')
-    deployment['spec']['template']['metadata']['annotations']={
-        'lab.interview/config-sha256':hashlib.sha256(config['data']['prometheus.yml'].encode()).hexdigest()}
-    p.apply(objects)
-    p.kubectl('-n','rook-ceph','rollout','status','deployment/interview-prometheus','--timeout=300s')
-    p.kubectl('-n','rook-ceph','exec','deployment/interview-prometheus','--',
-              '/bin/promtool','check','config','/etc/prometheus/prometheus.yml')
-    # Rook owns this setting and resets direct Dashboard API changes on reconcile.
-    p.kubectl('-n','rook-ceph','patch','cephcluster','rook-ceph','--type=merge','--patch-file=/dev/stdin',
-        data=json.dumps({'spec':{'dashboard':{'prometheusEndpoint':PROMETHEUS_URL,
-                                            'prometheusEndpointSSLVerify':True}}}))
-    deadline=time.monotonic()+180
-    while True:
-        try:
-            # Rook may invalidate Dashboard sessions while reconciling settings.
-            token=login()
-            if api('/api/settings/prometheus_api_host',token)['value']==PROMETHEUS_URL:
-                break
-        except urllib.error.HTTPError as exc:
-            if exc.code not in (401,502,503):
-                raise
-        except urllib.error.URLError:
-            pass
-        if time.monotonic()>=deadline:
-            raise RuntimeError('Rook did not apply the declared Prometheus endpoint')
-        time.sleep(5)
-    print('Ceph Dashboard connected to the internal Prometheus Service.',flush=True)
-    verify(token)
-
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser()
+    parser=argparse.ArgumentParser(description='Verify the Argo-managed monitoring stack')
     parser.add_argument('--verify-only',action='store_true')
-    args=parser.parse_args()
-    verify() if args.verify_only else install()
+    parser.parse_args()
+    verify()

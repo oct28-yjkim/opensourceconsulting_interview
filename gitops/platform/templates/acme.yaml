@@ -1,0 +1,150 @@
+{{- if .Values.acme.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: acme-renewer
+  namespace: platform-gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: '25'
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: acme-renewer
+  namespace: platform-gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: '25'
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+rules:
+- apiGroups:
+  - ''
+  resources:
+  - secrets
+  resourceNames:
+  - platform-tls
+  - platform-tls-staging
+  verbs:
+  - get
+  - patch
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: acme-renewer
+  namespace: platform-gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: '25'
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+subjects:
+- kind: ServiceAccount
+  name: acme-renewer
+  namespace: platform-gateway
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: acme-renewer
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: acme-renewer
+  namespace: platform-gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: '25'
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+data:
+  renew.py: |
+{{ .Files.Get "files/acme-renew.py" | indent 4 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: acme-renewer
+  namespace: platform-gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: '25'
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  schedule: 17 */6 * * *
+  concurrencyPolicy: Forbid
+  suspend: false
+  startingDeadlineSeconds: 1800
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 600
+      ttlSecondsAfterFinished: 86400
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: acme-renewer
+          hostNetwork: true
+          dnsPolicy: ClusterFirstWithHostNet
+          nodeSelector:
+            kubernetes.io/hostname: worker1
+          securityContext:
+            runAsUser: 0
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+          - name: certbot
+            image: {{ .Values.acme.image }}
+            command:
+            - python
+            - /scripts/renew.py
+            env:
+            - name: PUBLIC_IP
+              value: {{ .Values.acme.publicIP }}
+            - name: ACME_STAGING
+              value: 'false'
+            - name: TARGET_SECRET
+              value: platform-tls
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities:
+                drop:
+                - ALL
+                add:
+                - NET_BIND_SERVICE
+            resources:
+              requests:
+                cpu: 50m
+                memory: 96Mi
+              limits:
+                memory: 512Mi
+            volumeMounts:
+            - name: state
+              mountPath: /state
+            - name: work
+              mountPath: /work
+            - name: logs
+              mountPath: /logs
+            - name: tmp
+              mountPath: /tmp
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+          volumes:
+          - name: state
+            hostPath:
+              path: /var/lib/interview-acme
+              type: Directory
+          - name: scripts
+            configMap:
+              name: acme-renewer
+              defaultMode: 292
+          - name: work
+            emptyDir:
+              sizeLimit: 64Mi
+          - name: logs
+            emptyDir:
+              sizeLimit: 64Mi
+          - name: tmp
+            emptyDir:
+              sizeLimit: 64Mi
+{{- end }}

@@ -1,14 +1,25 @@
+# Keycloak DB의 Ceph 디스크 4Gi. 재설치해도 같은 PVC 이름을 사용한다.
 apiVersion: v1
 kind: PersistentVolumeClaim
-metadata: {name: postgres-data-ceph, namespace: keycloak}
+metadata:
+  name: postgres-data-ceph
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: rook-resume-rbd
   resources: {requests: {storage: 4Gi}}
 ---
+# 빈 DB로 처음 시작할 때만 Keycloak 전용 DB와 일반 권한 사용자를 만든다.
 apiVersion: v1
 kind: ConfigMap
-metadata: {name: postgres-init, namespace: keycloak}
+metadata:
+  name: postgres-init
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
 data:
   001-keycloak.sh: |
     #!/usr/bin/env bash
@@ -19,16 +30,26 @@ data:
     CREATE DATABASE keycloak OWNER keycloak;
     SQL
 ---
+# Keycloak이 postgres:5432로 접속할 수 있게 하는 내부 주소.
 apiVersion: v1
 kind: Service
-metadata: {name: postgres, namespace: keycloak}
+metadata:
+  name: postgres
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
 spec:
   selector: {app: postgres}
   ports: [{name: postgres, port: 5432, targetPort: 5432}]
 ---
+# PostgreSQL 1개. 데이터는 위 Ceph PVC에 저장한다.
 apiVersion: apps/v1
 kind: StatefulSet
-metadata: {name: postgres, namespace: keycloak}
+metadata:
+  name: postgres
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "30"
 spec:
   serviceName: postgres
   replicas: 1
@@ -41,7 +62,7 @@ spec:
       securityContext: {runAsUser: 999, runAsGroup: 999, fsGroup: 999, fsGroupChangePolicy: OnRootMismatch}
       containers:
         - name: postgres
-          image: __POSTGRES_IMAGE__
+          image: {{ .Values.postgresImage }}
           args: [postgres, '-c', max_connections=30, '-c', shared_buffers=64MB]
           ports: [{containerPort: 5432, name: postgres}]
           env:
@@ -69,9 +90,14 @@ spec:
         - {name: data, persistentVolumeClaim: {claimName: postgres-data-ceph}}
         - {name: init, configMap: {name: postgres-init, defaultMode: 365}}
 ---
+# PG에는 같은 namespace의 Keycloak Pod만 접근할 수 있다.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: postgres-only-keycloak, namespace: keycloak}
+metadata:
+  name: postgres-only-keycloak
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
 spec:
   podSelector: {matchLabels: {app: postgres}}
   policyTypes: [Ingress]
@@ -79,16 +105,26 @@ spec:
     - from: [{podSelector: {matchLabels: {app: keycloak}}}]
       ports: [{protocol: TCP, port: 5432}]
 ---
+# Keycloak Pod의 내부 HTTP 주소.
 apiVersion: v1
 kind: Service
-metadata: {name: keycloak, namespace: keycloak}
+metadata:
+  name: keycloak
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "40"
 spec:
   selector: {app: keycloak}
   ports: [{name: http, port: 8080, targetPort: 8080}]
 ---
+# Keycloak 1개. 계정은 PG에 저장하고 외부 URL은 Gateway의 HTTPS 주소로 고정한다.
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: keycloak, namespace: keycloak}
+metadata:
+  name: keycloak
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "40"
 spec:
   replicas: 1
   strategy: {type: Recreate}
@@ -101,7 +137,7 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000}
       containers:
         - name: keycloak
-          image: __KEYCLOAK_IMAGE__
+          image: {{ .Values.keycloakImage }}
           args: [start, '--cache=local']
           env:
             - {name: KC_DB, value: postgres}
@@ -112,11 +148,14 @@ spec:
             - {name: KC_DB_POOL_INITIAL_SIZE, value: '1'}
             - {name: KC_DB_POOL_MIN_SIZE, value: '1'}
             - {name: KC_DB_POOL_MAX_SIZE, value: '10'}
-            - {name: KC_HOSTNAME, value: '__BASE_URL__/auth'}
+            - {name: KC_HOSTNAME, value: '{{ .Values.baseURL }}/auth'}
+{{- if .Values.adminFrontendURL }}
+            - {name: KC_HOSTNAME_ADMIN, value: {{ .Values.adminFrontendURL | quote }}}
+{{- end }}
             - {name: KC_HTTP_RELATIVE_PATH, value: /auth}
             - {name: KC_HTTP_ENABLED, value: 'true'}
             - {name: KC_PROXY_HEADERS, value: xforwarded}
-            - {name: KC_PROXY_TRUSTED_ADDRESSES, value: '__EDGE_IP__/32,10.234.0.0/16'}
+            - {name: KC_PROXY_TRUSTED_ADDRESSES, value: '{{ .Values.edgeIP }}/32,10.234.0.0/16,127.0.0.1/32'}
             - {name: KC_HEALTH_ENABLED, value: 'true'}
             - {name: KC_HTTP_MANAGEMENT_RELATIVE_PATH, value: /}
             - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: bootstrap-admin}
@@ -138,24 +177,36 @@ spec:
             httpGet: {path: /health/live, port: management}
             periodSeconds: 15
 ---
+# Keycloak 웹 포트는 Cilium Gateway를 통해 접근한다.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
-metadata: {name: keycloak-via-gateway, namespace: keycloak}
+metadata:
+  name: keycloak-via-gateway
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "40"
 spec:
   endpointSelector: {matchLabels: {app: keycloak}}
   ingress:
     - fromEntities: [ingress]
       toPorts: [{ports: [{port: '8080', protocol: TCP}]}]
+    - fromEndpoints: [{matchLabels: {app: identity-configure}}]
+      toPorts: [{ports: [{port: '8080', protocol: TCP}]}]
 ---
+# worker1의 8443에서 TLS를 종료한다. platform-tls Secret의 인증서를 사용한다.
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
-metadata: {name: platform, namespace: platform-gateway}
+metadata:
+  name: platform
+  namespace: platform-gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
 spec:
   gatewayClassName: cilium
   listeners:
     - name: https
       protocol: HTTPS
-      port: 8443
+      port: {{ .Values.gatewayPort }}
       tls:
         mode: Terminate
         certificateRefs: [{name: platform-tls}]
@@ -164,26 +215,43 @@ spec:
           from: Selector
           selector: {matchLabels: {lab.interview/web-exposed: 'true'}}
 ---
+# /auth 요청을 Keycloak으로 전달한다.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
-metadata: {name: keycloak, namespace: keycloak}
+metadata:
+  name: keycloak
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "40"
 spec:
   parentRefs: [{name: platform, namespace: platform-gateway, sectionName: https}]
   rules:
-    - matches: [{path: {type: PathPrefix, value: /auth}}]
+    - matches:
+{{- if .Values.publicManagement }}
+        - {path: {type: PathPrefix, value: /auth}}
+{{- else }}
+        - {path: {type: PathPrefix, value: '/auth/realms/{{ .Values.realm }}'}}
+        - {path: {type: PathPrefix, value: /auth/resources}}
+        - {path: {type: PathPrefix, value: /auth/js}}
+{{- end }}
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
             set:
               - {name: X-Forwarded-Proto, value: https}
-              - {name: X-Forwarded-Host, value: '__EDGE_IP__:8443'}
-              - {name: X-Forwarded-Port, value: '8443'}
+              - {name: X-Forwarded-Host, value: {{ trimPrefix "https://" .Values.baseURL | quote }}}
+              - {name: X-Forwarded-Port, value: {{ .Values.gatewayPort | quote }}}
             remove: [Forwarded, X-Forwarded-Prefix]
       backendRefs: [{name: keycloak, port: 8080}]
 ---
+# /argocd 요청을 Argo CD로 전달한다.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
-metadata: {name: argocd, namespace: argocd}
+metadata:
+  name: argocd
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
 spec:
   parentRefs: [{name: platform, namespace: platform-gateway, sectionName: https}]
   rules:

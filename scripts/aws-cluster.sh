@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-ROOT=/home/yjkim/work/opensourceconsulting_interview-aws
-SOURCE=/mnt/c/Users/se4of/Documents/ChatGPT/Interview
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-cp "$SOURCE"/scripts/aws-render.py scripts/
 if ! grep -q '^\*\.tfvars\.json$' .gitignore; then printf '\n*.tfvars.json\n' >> .gitignore; fi
 .venv/bin/python scripts/aws-render.py
 export ANSIBLE_CONFIG="$ROOT/.tools/kubespray/ansible.cfg"

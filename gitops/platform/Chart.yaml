@@ -1,0 +1,4 @@
+apiVersion: v2
+name: interview-platform
+version: 1.0.0
+description: Ceph·인증·Gateway·Prometheus를 순서대로 설치한다.

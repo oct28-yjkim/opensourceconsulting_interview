@@ -1,50 +1,56 @@
+# Prometheus Pod의 Kubernetes 계정. API 토큰을 마운트하지 않는다.
 # Standalone Prometheus. Existing Ceph exporters are scraped without an Operator.
 apiVersion: v1
 kind: ServiceAccount
-metadata: {name: interview-prometheus, namespace: rook-ceph}
+metadata:
+  name: interview-prometheus
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "60"
 automountServiceAccountToken: false
 ---
+# 수집한 시계열 데이터를 저장할 Ceph 디스크 1Gi.
 apiVersion: v1
 kind: PersistentVolumeClaim
-metadata: {name: prometheus-data, namespace: rook-ceph}
+metadata:
+  name: prometheus-data
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "60"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: rook-resume-rbd
   resources: {requests: {storage: 1Gi}}
 ---
+# 15초마다 Ceph mgr·exporter·자기 자신을 수집한다.
 apiVersion: v1
 kind: ConfigMap
-metadata: {name: interview-prometheus, namespace: rook-ceph}
+metadata:
+  name: interview-prometheus
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "60"
 data:
   prometheus.yml: |
-    global:
-      scrape_interval: 15s
-      scrape_timeout: 10s
-      evaluation_interval: 30s
-    scrape_configs:
-      - job_name: ceph-mgr
-        fallback_scrape_protocol: PrometheusText0.0.4
-        static_configs:
-          - targets: ['rook-ceph-mgr.rook-ceph.svc.cluster.local:9283']
-            labels: {cluster: __CEPH_FSID__, namespace: rook-ceph}
-      - job_name: ceph-exporter
-        fallback_scrape_protocol: PrometheusText0.0.4
-        static_configs:
-          - targets: ['rook-ceph-exporter.rook-ceph.svc.cluster.local:9926']
-            labels: {cluster: __CEPH_FSID__, namespace: rook-ceph}
-      - job_name: prometheus
-        static_configs:
-          - targets: ['127.0.0.1:9090']
+{{ .Files.Get "files/prometheus.yml" | indent 4 }}
 ---
+# Prometheus 1개. 24시간 또는 256MB 보관 한도를 적용한다. WAL 등 추가 공간은 필요하다.
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: interview-prometheus, namespace: rook-ceph}
+metadata:
+  name: interview-prometheus
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "60"
 spec:
   replicas: 1
   strategy: {type: Recreate}
   selector: {matchLabels: {app: interview-prometheus}}
   template:
-    metadata: {labels: {app: interview-prometheus}}
+    metadata:
+      labels: {app: interview-prometheus}
+      annotations: {checksum/config: {{ .Files.Get "files/prometheus.yml" | sha256sum }}}
     spec:
       serviceAccountName: interview-prometheus
       automountServiceAccountToken: false
@@ -56,11 +62,23 @@ spec:
         fsGroup: 65534
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: configure
+          image: busybox:1.37.0
+          command: [sh, -ec, 'sed "s/__CEPH_FSID__/$CEPH_FSID/g" /source/prometheus.yml > /config/prometheus.yml']
+          env:
+            - name: CEPH_FSID
+              valueFrom: {secretKeyRef: {name: rook-ceph-mon, key: fsid}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 32Mi}}
+          volumeMounts:
+            - {name: config, mountPath: /source, readOnly: true}
+            - {name: rendered, mountPath: /config}
       containers:
         - name: prometheus
           image: quay.io/prometheus/prometheus:v3.16.0
           args:
-            - --config.file=/etc/prometheus/prometheus.yml
+            - --config.file=/rendered/prometheus.yml
             - --storage.tsdb.path=/prometheus
             - --storage.tsdb.retention.time=24h
             - --storage.tsdb.retention.size=256MB
@@ -78,20 +96,32 @@ spec:
           volumeMounts:
             - {name: config, mountPath: /etc/prometheus, readOnly: true}
             - {name: data, mountPath: /prometheus}
+            - {name: rendered, mountPath: /rendered, readOnly: true}
       volumes:
         - {name: config, configMap: {name: interview-prometheus}}
         - {name: data, persistentVolumeClaim: {claimName: prometheus-data}}
+        - {name: rendered, emptyDir: {sizeLimit: 1Mi}}
 ---
+# Ceph Dashboard가 쿼리를 보낼 내부 주소. 인터넷에 직접 공개하지 않는다.
 apiVersion: v1
 kind: Service
-metadata: {name: interview-prometheus, namespace: rook-ceph}
+metadata:
+  name: interview-prometheus
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "60"
 spec:
   selector: {app: interview-prometheus}
   ports: [{name: http, port: 9090, targetPort: http}]
 ---
+# Ceph mgr와 Prometheus 자신만 조회 포트에 접근하도록 제한한다.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: prometheus-only-ceph-dashboard, namespace: rook-ceph}
+metadata:
+  name: prometheus-only-ceph-dashboard
+  namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "60"
 spec:
   podSelector: {matchLabels: {app: interview-prometheus}}
   policyTypes: [Ingress]
