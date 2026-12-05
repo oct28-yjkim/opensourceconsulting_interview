@@ -75,6 +75,11 @@ case "$action" in
   status) assert_runtime; vg status ;;
   ssh) assert_runtime; if (( $# )); then vg ssh "$@"; else vg ssh bastion; fi ;;
   halt) assert_runtime; vg halt ;;
+  destroy)
+    assert_runtime
+    [[ "${1:-}" == --confirm-lab && $# == 1 ]] || { echo 'Back up data first, then use destroy --confirm-lab.' >&2; exit 2; }
+    vg destroy --force ;;
+
   sync) assert_runtime; sync_runtime ;;
   cluster)
     assert_runtime; sync_runtime
@@ -82,7 +87,7 @@ case "$action" in
   bootstrap)
     assert_runtime; sync_runtime
     remote_python /opt/interview/platform/install.py
-    remote_python /opt/interview/verify-lab.py --stage all --deep
+    remote_python /opt/interview/verify-lab.py --stage all --deep --wait 600
     access ;;
   publish) assert_runtime; sync_runtime; remote_python /opt/interview/resume/publish.py --replace ;;
   check)

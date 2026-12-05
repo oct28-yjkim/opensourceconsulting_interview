@@ -96,3 +96,18 @@ VM을 다시 만들거나 디스크를 초기화하지 않습니다.
 ```
 
 설치 실패 시 실패한 단계부터 다시 실행합니다. 디스크 식별자나 기존 PVC가 다르다는 오류는 자동 복구하지 않습니다. 해당 데이터와 설정을 먼저 확인합니다. WSL 접속 오류가 나면 `status`로 VM 상태를 확인하고, 소스와 기존 실행 폴더가 올바른지 확인합니다.
+
+## 백업 후 새로 만들기
+
+재생성하면 기존 VM과 Ceph 데이터가 삭제됩니다. 실제 이력서와 Bastion의 비공개 web state, PostgreSQL dump를 PC에 백업하고 복원 가능 여부를 먼저 확인합니다. 백업을 확인한 뒤 다음 순서로 실행합니다.
+
+```bash
+./scripts/lab.sh vagrant destroy --confirm-lab
+./scripts/lab.sh vagrant up
+./scripts/lab.sh vagrant cluster
+./scripts/lab.sh vagrant bootstrap
+./scripts/lab.sh vagrant trust-ca
+./scripts/lab.sh vagrant publish
+```
+
+새 DB와 빈 Ceph PVC에서 샘플 배포가 먼저 완료됩니다. `publish`는 보관해 둔 실제 이력서를 게시합니다. 새 비밀번호는 `access/web-access.json`에서 확인하며, 이전 비밀번호·DB는 백업에 보존됩니다.

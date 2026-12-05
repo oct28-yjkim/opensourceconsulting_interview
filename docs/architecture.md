@@ -13,7 +13,7 @@ Vagrant와 AWS는 같은 Kubernetes·GitOps 정의를 사용합니다. 환경 �
 
 Vagrant는 Ubuntu 24.04 amd64, AWS는 Ubuntu 24.04 ARM64입니다. AWS의 현재 AMI는 Amazon Linux가 아닙니다. Bastion은 Kubernetes에 등록하지 않습니다.
 
-Ceph는 worker1의 별도 20 GiB 디스크를 사용합니다. AWS는 OS EBS 20 GiB × 4대와 Ceph EBS 20 GiB로 구성합니다. Vagrant worker2의 이전 PostgreSQL 디스크/PVC는 복구용으로 남기며 현재 DB에서는 사용하지 않습니다.
+Ceph는 worker1의 별도 20 GiB 디스크를 사용합니다. AWS는 OS EBS 20 GiB × 4대와 Ceph EBS 20 GiB로 구성합니다. 새 Vagrant 환경도 worker1의 Ceph 디스크 하나에 세 PVC를 두며, worker2에 별도 PostgreSQL 디스크를 만들지 않습니다.
 
 ## 논리 구성
 
