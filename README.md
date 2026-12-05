@@ -1,70 +1,52 @@
-# Kubernetes 이력서 서비스 실습
+# EC2 Kubespray + Argo CD 실습
 
-Windows의 Vagrant·VirtualBox VM 4대에 Kubespray로 Kubernetes를 구성했다. Cilium Gateway가 HTTPS를 처리하고, Keycloak 로그인 후 Ceph에 저장한 이력서를 제공한다. Argo CD는 이력서 애플리케이션을 GitOps로 배포한다.
+AWS EC2 4대에서 Kubernetes를 직접 운영한다. Kubespray로 클러스터를 만든 뒤, 고정 버전 Argo CD를 bootstrap하고 서비스 설치는 GitOps로 진행한다. EKS·RDS·외부 Load Balancer는 사용하지 않는다.
 
-## AWS 실행 환경
+- [이력서](https://52.79.136.74/) · [Argo CD](https://52.79.136.74/argocd/)
+- [구성·설치·계정·관리 터널·비용](docs/aws.md)
+- [실제 검증 기록과 한계](docs/aws-verification.md)
+- 로컬 VM 구성은 별도 [codex/vagrant-lab 브랜치](https://github.com/oct28-yjkim/opensourceconsulting_interview/tree/codex/vagrant-lab)에 있다.
 
-`codex/aws-kubespray` 브랜치는 동일한 구조를 서울 리전 EC2 4대에 배포한다. EKS 대신 Kubespray로 Kubernetes를 직접 관리하며 공인 HTTPS, Ceph RBD, 새 로그인 계정과 인증서 자동 갱신을 구성했다.
-
-- [AWS 이력서 웹사이트](https://52.79.136.74/) · [Argo CD](https://52.79.136.74/argocd/)
-- [AWS 운영·접속·비용·종료 절차](docs/aws.md)
-- [AWS 실제 검증 기록](docs/aws-verification.md)
-
-아래 문서는 보존한 **로컬 Vagrant 환경**의 기준이다. AWS의 주소·계정·상태·비용은 위 문서와 구분한다.
-
-## 읽는 순서
-
-1. [설치·점검·종료 절차](docs/vagrant.md): 단계별 명령, 선행 조건, 정상 기준
-2. [플랫폼 구조·접속·TLS](docs/platform.md): 노드 배치, Keycloak·Argo CD·PostgreSQL
-3. [이력서·Ceph·접근 권한](docs/resume.md): `service-resume`, 저장·열람·콘텐츠 교체
-4. [Prometheus·Ceph 그래프](docs/monitoring.md): 수집 대상, 보관 정책, 검증
-5. [제출 검증 결과](docs/verification.md): 실행한 검사와 검증 범위
-
-설계 변경과 장애 대응은 [초기 구축 기록](docs/history/2026-12-bootstrap.md), [PG Ceph 이전](docs/postgres-ceph.md), [문서·스크립트 정리 기록](docs/history/2026-12-cleanup.md)에 남겼다. [AWS 아키텍처](docs/architecture.md)는 **2차 배포 전 설계**이며 현재 로컬 환경의 설치 결과·비용과 구분한다.
-
-## 현재 구성
-
-| 항목 | 구성 |
-|---|---|
-| VM | Control Plane 1, Worker 2, Bastion 1 · 메모리 배정 합계 19GiB |
-| 클러스터 | Kubernetes·containerd·Cilium, Kubespray 설치 |
-| 진입점 | Worker 1 Cilium Gateway · HTTPS 8443, 경로별 HTTPRoute |
-| 인증 | Keycloak + PostgreSQL, 이력서 OAuth2 Proxy, Argo CD OIDC |
-| 저장소 | Ceph RBD: PG 4Gi, 이력서 1Gi, Prometheus 1Gi |
-| 배포 | `codex/vagrant-lab` 브랜치의 `gitops/vagrant/resume`을 Argo CD가 동기화 |
-| 관측 | 기존 Ceph exporter + 단일 Prometheus + Ceph Dashboard |
-
-현재 접속 주소는 **[이력서 웹사이트](https://192.168.56.11:8443/)**다. VirtualBox host-only 주소로 현재 PC에서 접근하며 인터넷 공개 주소는 아니다. [서비스별 주소·계정·로컬 CA](docs/platform.md#접속과-계정)를 확인한다.
-
-PG·Ceph·진입점은 단일 구성이다. Ceph의 복제본 1과 커널 인증키 호환 경고를 그대로 표시한다. 데이터 이중화·자동 인증서 갱신·정기 외부 백업은 구성하지 않았다.
-
-## 실행 진입점
-
-Windows PowerShell에서 저장소의 `vagrant/lab.ps1`을 실행한다. 기본 명령은 `help`다.
-
-```powershell
-# 현재 PC의 WSL 체크아웃. 다른 PC에서는 이 경로만 변경한다.
-$lab = '\\wsl.localhost\Ubuntu\home\yjkim\work\opensourceconsulting_interview\vagrant\lab.ps1'
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab help
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab verify -Stage all
-```
-
-새 설치는 `check → validate → up → cluster → smoke → storage → platform → resume → monitoring` 순서다. 이미 설치한 환경은 `status`와 `verify`로 확인한다. 상세 명령과 실패 시 확인 방법은 [실행 절차](docs/vagrant.md)를 따른다.
-
-## 저장소 구성
+## 설치 구조
 
 ```text
-apps/resume/                 공개 샘플 HTML
-.local/resume-content/       비공개 실제 HTML·PDF, Git 제외
-kubespray/group_vars/        Kubernetes·Cilium 공통 설정
-gitops/vagrant/resume/       Argo CD 애플리케이션 선언
-docs/                       설치·구조·검증 문서
-vagrant/lab.ps1              Windows CLI
-vagrant/lab.json             VM 사양·IP·Kubespray 버전
-vagrant/payload/verify-lab.py 단계별 상태·기능 검증
-vagrant/payload/platform/    PG·Keycloak·Argo CD·TLS
-vagrant/payload/resume/      storage.py / install.py / monitoring.py
-vagrant/tests/              설정·검증기 회귀 검사
+Terraform: EC2·VPC·EBS
+  → Kubespray: Kubernetes·Cilium
+    → bootstrap: 디스크/시간 검사·Secret·공인 TLS·Argo CD·AppProject
+      → lab
+        ├─ wave 10: platform
+        │   Operator/CSI → Ceph → Pool/StorageClass → PVC/Gateway
+        │   → PostgreSQL → Keycloak → 계정 설정 Job → Prometheus → Dashboard 검사 Job
+        └─ wave 20: resume
+            PVC/설정 → 기존 파일 보존 또는 샘플 초기화 Job → 웹/인증 프록시
 ```
 
-실제 이력서와 비밀번호·키·SQL 백업은 공개 저장소에 포함하지 않는다. 새 체크아웃은 샘플 이력서를 사용하며 비공개 파일을 준비한 환경에서만 실제 이력서를 게시한다.
+상위 Application의 Lua health 검사는 자식의 `Synced`, `Healthy`, Sync/Hook 성공을 확인한다. `platform`은 Rook·CSI 공식 Helm 차트와 자체 플랫폼 차트를 함께 관리하며 자동 prune을 끈다. PVC·Ceph·StorageClass에는 삭제 보호 설정이 있다. bootstrap은 기존 비밀번호를 재사용하고 서비스 자원을 중복 설치하지 않는다.
+
+## 현재 환경에서 실행
+
+WSL의 `/home/yjkim/work/opensourceconsulting_interview-aws`에서 실행한다.
+
+```bash
+bash scripts/aws-sync-runtime.sh
+bash scripts/aws-lab.sh bootstrap
+bash scripts/aws-lab.sh verify --deep
+```
+
+새 환경은 Terraform 검토·적용 → `aws-cluster.sh` → `aws-runtime.sh` → `aws-lab.sh bootstrap` 순서다. 기존 클러스터의 GitOps 재실행에는 Terraform apply가 필요하지 않다. AWS용 주소는 `gitops/aws/*-values.yaml`을 실제 Terraform 출력에 맞춰 설정하고, 검사된 EBS 경로는 bootstrap이 전달한다.
+
+## 소스 위치
+
+| 경로 | 역할 |
+|---|---|
+| `infra/`, `inventory/aws/` | EC2 및 Kubespray 설정 |
+| `gitops/bootstrap/` | `platform`, `resume` Application |
+| `gitops/platform/` | Helm 플랫폼 선언·설정 Job·인증서 CronJob |
+| `gitops/aws/` | AWS 환경 값과 이력서 Kustomize |
+| `scripts/aws-lab.sh` | bootstrap·검증·관리 터널 명령 |
+| `vagrant/payload/` | 기존 경로를 유지한 공통 bootstrap·검증·명시적 콘텐츠 게시 도구 |
+| `aws/` | AWS 준비·인증서 수동 검사·유지보수 검증 |
+
+웹 계정은 `viewer`, Argo CD SSO는 `operator`다. 비밀번호·키·DB 백업·실제 이력서는 Git에 포함하지 않는다. 기존 PVC의 HTML/PDF는 동기화로 덮어쓰지 않으며, 새 빈 PVC에는 공개 샘플 HTML만 초기화한다.
+
+단일 AZ·CP·OSD 구성으로 HA가 아니다. Ceph 복제 1의 `POOL_NO_REDUNDANCY` 경고를 유지한다. 현재 AWS 자원은 실행 중이며 종료 태그는 자동 삭제 예약이 아니다.

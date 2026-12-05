@@ -10,7 +10,7 @@ os.umask(0o077)
 ROOT=pathlib.Path(__file__).resolve().parent.parent
 runtime=ROOT/'.local/payload'
 shutil.copytree(ROOT/'vagrant/payload',runtime,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__'))
-shutil.copytree(ROOT/'aws',runtime/'aws',dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__'))
+shutil.copytree(ROOT/'aws',runtime/'aws',dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__','tests'))
 lab=json.loads((ROOT/'.local/aws-lab.json').read_text())
 (runtime/'lab.json').write_text(json.dumps(lab,indent=2)+'\n')
 config=yaml.safe_load((runtime/'platform/config.yaml').read_text())

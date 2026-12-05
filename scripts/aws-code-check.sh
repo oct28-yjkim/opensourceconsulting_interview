@@ -4,6 +4,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 .venv/bin/python scripts/aws-stage.py
 .venv/bin/python -m compileall -q aws vagrant/payload scripts
+.venv/bin/python -m unittest discover -s aws/tests -v
 .tools/bin/kubectl kustomize gitops/aws/resume > .local/aws-resume-rendered.yaml
 .tools/bin/terraform -chdir=infra test
 git diff --check

@@ -11,7 +11,7 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
-from common import p
+from common import ROOT, p
 
 
 class LoginForm(HTMLParser):
@@ -102,7 +102,8 @@ def main():
     print('PASS anonymous requests require Keycloak login',flush=True)
     url,raw=sign_in(browser(), '/', 'viewer', access['resume_viewer']['password'])
     assert url.startswith(p.BASE+'/') and '<html' in raw.decode().lower()
-    expected=(p.STATE/'resume/content-sha256').read_text().strip()
+    marker=p.STATE/'resume/content-sha256'
+    expected=marker.read_text().strip() if marker.exists() else hashlib.sha256((ROOT/'gitops/index.html').read_bytes()).hexdigest()
     assert hashlib.sha256(raw).hexdigest()==expected, 'Served content differs from Ceph seed'
     client=browser()
     sign_in(client,'/','viewer',access['resume_viewer']['password'])
@@ -144,8 +145,9 @@ def main():
     argo=browser()
     sign_in(argo,'/argocd/auth/login?'+urllib.parse.urlencode({'return_url':p.BASE+'/argocd/'}),
             'viewer',access['resume_viewer']['password'])
-    denied(lambda:argo.open(p.BASE+'/argocd/api/v1/applications/resume',timeout=20),(403,404))
-    print('PASS resume viewer cannot access Argo CD application administration',flush=True)
+    for name in ('lab','platform','resume'):
+        denied(lambda:argo.open(p.BASE+'/argocd/api/v1/applications/'+name,timeout=20),(403,404))
+    print('PASS viewer cannot access lab/platform/resume Argo CD administration',flush=True)
     app=json.loads(p.kubectl('-n','argocd','get','application','resume','-o','json',capture=True))
     assert app['status']['sync']['status']=='Synced' and app['status']['health']['status']=='Healthy'
     assert len(app['status']['sync']['revision'])==40

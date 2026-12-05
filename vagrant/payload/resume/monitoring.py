@@ -1,4 +1,4 @@
-"""Install minimal Prometheus and validate the actual Ceph Dashboard graph APIs."""
+"""Verify Prometheus and actual Ceph Dashboard graph APIs; Argo CD owns installation."""
 import argparse
 import base64
 import hashlib

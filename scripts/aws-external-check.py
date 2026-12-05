@@ -10,7 +10,7 @@ import time
 import urllib.error
 import urllib.request
 
-root=pathlib.Path('/home/yjkim/work/opensourceconsulting_interview-aws')
+root=pathlib.Path(__file__).resolve().parent.parent
 lab=json.loads((root/'.local/terraform-output.json').read_text())['lab']['value']
 nodes=lab['nodes']
 edge=nodes['worker1']['public_ip']

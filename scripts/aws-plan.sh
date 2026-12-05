@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-ROOT=/home/yjkim/work/opensourceconsulting_interview-aws
-SOURCE=/mnt/c/Users/se4of/Documents/ChatGPT/Interview
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-cp "$SOURCE"/infra/*.tf infra/
 export PATH="$ROOT/.tools/bin:$PATH"
 python3 - <<'PY'
 import datetime,ipaddress,json,pathlib,urllib.request

@@ -4,7 +4,7 @@ import subprocess
 import sys
 import re
 
-root=pathlib.Path('/home/yjkim/work/opensourceconsulting_interview-aws')
+root=pathlib.Path(__file__).resolve().parent.parent
 expected=sys.argv[1]
 assert re.fullmatch(r'[a-f0-9]{40}',expected)
 def git(*args):

@@ -117,6 +117,7 @@ def main():
         visible_apps = json.load(response)
     expected_apps = json.loads(install.kubectl('-n', 'argocd', 'get', 'applications', '-o', 'json', capture=True))
     expected_names = {app['metadata']['name'] for app in expected_apps.get('items', [])}
+    assert expected_names == {'lab', 'platform', 'resume'}
     visible_names = {app['metadata']['name'] for app in visible_apps.get('items') or []}
     assert expected_names == visible_names, f'operator app list mismatch: expected {sorted(expected_names)}, got {sorted(visible_names)}'
     print('PASS Argo CD -> Keycloak operator login -> OIDC callback -> visible applications: '

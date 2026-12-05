@@ -9,7 +9,7 @@ import urllib.parse
 import urllib.request
 import yaml
 
-ROOT = pathlib.Path('/home/yjkim/work/opensourceconsulting_interview-aws')
+ROOT = pathlib.Path(__file__).resolve().parent.parent
 CACHE = ROOT / '.local/image-preflight'
 CACHE.mkdir(parents=True, exist_ok=True)
 HEADERS = {'Accept': ', '.join([
@@ -54,6 +54,7 @@ def inspect(image):
         name = 'library/' + name
     if '@' in name:
         name, reference = name.rsplit('@', 1)
+        name = name.rsplit(':', 1)[0] if ':' in name else name
     elif ':' in name:
         name, reference = name.rsplit(':', 1)
     else:
@@ -93,13 +94,14 @@ rook = checked_download('https://charts.rook.io/release/rook-ceph-v1.21.3.tgz', 
 csi = checked_download('https://github.com/ceph/ceph-csi-operator/releases/download/v1.1.0/ceph-csi-drivers-1.1.0.tgz',
                        'csi.tgz', '5fd7eabfd47a45139bad212c7aeb561e1f934973a2332540154b65035c4b7bd6')
 texts = [argo.read_text()]
-for path in ['vagrant/payload/resume/ceph.yaml', 'vagrant/payload/resume/monitoring.yaml',
-             'gitops/vagrant/resume/resources.yaml']:
-    texts.append((ROOT / path).read_text())
-for name, chart, values in [('rook-ceph', rook, 'ceph-values.yaml'), ('ceph-csi-drivers', csi, 'csi-values.yaml')]:
-    texts.append(subprocess.check_output([str(ROOT / '.tools/bin/helm'), 'template', name, str(chart),
-        '-n', 'rook-ceph', '--include-crds', '--kube-version', '1.36.4',
-        '-f', str(ROOT / 'vagrant/payload/resume' / values)], text=True))
+texts.append((ROOT/'gitops/aws/resume/resources.yaml').read_text())
+texts.append((ROOT/'gitops/aws/resume/seed.yaml').read_text())
+texts.append(subprocess.check_output([str(ROOT/'.tools/bin/helm'),'template','interview-platform',str(ROOT/'gitops/platform'),
+    '-n','rook-ceph','-f',str(ROOT/'gitops/aws/platform-values.yaml'),'--set','cephDisk=/dev/preflight-only'],text=True))
+for name,chart,values in [('rook-ceph',rook,'rook-values.yaml'),('ceph-csi-drivers',csi,'csi-values.yaml')]:
+    texts.append(subprocess.check_output([str(ROOT/'.tools/bin/helm'),'template',name,str(chart),
+        '-n','rook-ceph','--include-crds','--kube-version','1.36.4',
+        '-f',str(ROOT/'gitops/platform'/values)],text=True))
 
 
 def collect(obj):

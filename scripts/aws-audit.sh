@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-ROOT=/home/yjkim/work/opensourceconsulting_interview-aws
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 mkdir -p .local/aws-audit
 .tools/bin/terraform -chdir=infra plan -input=false -detailed-exitcode -out=../.local/aws-audit/final.tfplan > .local/aws-audit/terraform-plan.log 2>&1

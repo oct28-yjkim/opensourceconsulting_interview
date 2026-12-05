@@ -7,7 +7,6 @@
 - Git: `oct28-yjkim/opensourceconsulting_interview`, `codex/aws-kubespray`
 - AWS 실행 체크아웃: `/home/yjkim/work/opensourceconsulting_interview-aws`
 - 실제 검증 결과: [AWS 검증 기록](aws-verification.md)
-- 설계 배경: [최초 계획](aws-kubespray-plan.md)
 
 ## 구성
 
@@ -37,7 +36,7 @@ OS gp3 20GiB × 4, Ceph raw gp3 20GiB × 1로 총 EBS 100GiB다. Ceph 볼륨 ID�
 AWS 계정은 새 비밀번호를 사용한다. 웹 열람은 `viewer`, Argo CD SSO는 `operator`, Keycloak 관리자는 `lab-admin`이다. 비밀번호는 Bastion의 `/home/ubuntu/.local/share/interview-lab/web/web-access.json`에 0600으로 보관하고 공개 Git이나 로그에 출력하지 않는다. viewer는 Argo CD 관리 권한이 없다.
 이번 작업 PC에는 `.local/aws-access/web-access.json`으로 내려받았으며 해당 폴더는 현재 Windows 사용자만 접근하도록 제한했다. `scripts/aws-export-access.ps1`로 갱신할 수 있다.
 
-Argo CD에서 앱이 비어 보이면 **User Info**에서 실제 사용자와 그룹을 확인한다. 이력서를 `viewer`로 본 뒤 SSO로 들어가면 같은 Keycloak 세션이 재사용될 수 있다. `viewer`/`resume-viewers`에는 앱 조회 권한이 없으며, 관리자는 **Log out → LOG IN VIA KEYCLOAK → operator** 순서로 전환한다. Argo CD 로그아웃은 Keycloak SSO도 종료하도록 연결했으며 이후 로그인 폼이 다시 나타나는 것을 검증한다. 현재 Argo CD가 관리하는 Application은 `resume` 1개다. Keycloak·Ceph·Prometheus 기반 구성은 설치 코드가 관리한다.
+Argo CD에서 앱이 비어 보이면 **User Info**에서 실제 사용자와 그룹을 확인한다. 이력서를 `viewer`로 본 뒤 SSO로 들어가면 같은 Keycloak 세션이 재사용될 수 있다. `viewer`/`resume-viewers`에는 앱 조회 권한이 없으며, 관리자는 **Log out → LOG IN VIA KEYCLOAK → operator** 순서로 전환한다. Argo CD 로그아웃은 Keycloak SSO도 종료하도록 연결했으며 이후 로그인 폼이 다시 나타나는 것을 검증한다. 현재 `lab`, `platform`, `resume` 세 Application을 관리한다. `operator`로 로그인하면 세 앱을 조회할 수 있다.
 
 WSL의 AWS 체크아웃에서 다음 명령을 실행한다.
 
@@ -61,21 +60,26 @@ Keycloak 공개 라우트는 interview realm과 로그인 정적 리소스만 �
 
 ## 배포와 운영 경계
 
-클러스터 기반은 Kubespray, Ceph·인증·모니터링은 설치 코드, 이력서 앱은 Argo CD가 관리한다. Argo Application은 이 브랜치의 `gitops/aws/resume`을 자동 동기화한다. 이력서 원본은 Git에 넣지 않으며 비공개 seed 작업으로 PVC에 적재한다. 앱은 해당 PVC를 읽기 전용으로 사용하고 service account token을 마운트하지 않는다.
+클러스터 기반은 Kubespray, 서비스는 Argo CD가 관리한다. bootstrap은 EBS 디스크·시간 동기화 검사, Secret·TLS·Argo CD·AppProject와 상위 `lab` Application만 준비한다. `platform`은 Rook·CSI 공식 Helm 차트 및 `gitops/platform` 차트를 사용하고, `resume`은 `gitops/aws/resume`을 사용한다. Helm release 이름과 기존 PVC 이름은 유지한다.
 
-현재 작업용 스크립트의 경로는 Windows/WSL 작업 위치에 맞춰져 있다. 다른 PC에서 재현할 때는 먼저 `scripts/aws-*`의 ROOT/SOURCE와 `.local` 입력 경로를 해당 위치에 맞춘다. AWS 키는 Windows DPAPI 저장본을 실행 프로세스 환경변수로만 넘기며 EC2로 복사하지 않는다. Terraform state는 WSL의 `infra/terraform.tfstate` 한 곳을 기준으로 보존한다.
+`lab`의 wave 10은 platform, wave 20은 resume이다. 자식 Application이 Synced·Healthy이고 Sync/Hook이 성공해야 다음 wave로 넘어간다. 플랫폼 내부는 Operator/CSI(0) → Ceph(10) → Pool/StorageClass(20) → PVC/Gateway(25) → PG(30) → Keycloak(40) → 계정 Job(50) → Prometheus(60) → Dashboard 검증 Job(70) 순서다. 계정 Job은 내부 Keycloak Service로 접속하며 전용 Pod label을 NetworkPolicy에서 허용한다. 공개 관리 경로는 열지 않는다.
 
-실행 순서는 `aws-preflight` → `aws-prepare` → `aws-plan` → 검토한 `aws-apply` → `aws-cluster` → `aws-runtime` → 아래 단계다. 이미 생성된 환경에서 초기 apply를 무조건 반복하지 않는다.
+platform의 자동 prune은 끈다. Ceph·StorageClass·PVC에는 Prune/Delete 보호가 있다. resume의 초기화 Job은 기존 HTML/PDF를 덮어쓰지 않고, 빈 PVC에만 공개 샘플 HTML을 넣는다. 실제 이력서 게시가 필요하면 비공개 content를 준비한 뒤 명시적으로 `resume-publish`를 실행한다.
+
+AWS 키는 Windows DPAPI 저장본을 실행 프로세스 환경변수로만 넘기며 EC2로 복사하지 않는다. Terraform state는 WSL의 `infra/terraform.tfstate`를 보존한다. Linux 스크립트는 실행한 체크아웃을 기준으로 경로를 결정한다. Windows 인증·접속 보조 스크립트의 WSL 경로는 다른 PC에 맞게 조정한다.
+
+새 설치는 `aws-preflight` → `aws-prepare` → `aws-plan` → 검토한 `aws-apply` → `aws-cluster` → `aws-runtime` → `aws-lab.sh bootstrap` 순서다. `gitops/aws/bootstrap-values.yaml`, `platform-values.yaml`의 공인·사설 주소를 실제 Terraform 출력에 맞춰 설정한다. 플랫폼 공개 IP가 바뀌면 resume의 OIDC/라우팅 값도 맞춘다. 이미 생성된 환경의 재실행에는 Terraform apply가 필요하지 않다.
 
 ```bash
-bash scripts/aws-lab.sh storage
-bash scripts/aws-lab.sh certificates-staging
-bash scripts/aws-lab.sh certificates
-bash scripts/aws-lab.sh platform
-bash scripts/aws-lab.sh resume
-bash scripts/aws-lab.sh monitoring
+# 현재 Git 코드만 동기화. .local 인증정보와 실제 콘텐츠는 보존한다.
+bash scripts/aws-sync-runtime.sh
+# Secret·Argo CD·상위 앱 bootstrap 재실행 및 전체 기능 검사
+bash scripts/aws-lab.sh bootstrap
+# 읽기 및 기능 검사만 실행
 bash scripts/aws-lab.sh verify --deep
 ```
+
+전환 전 소스는 `codex/backup-before-aws-platform-gitops-20261205`에 보존했다. 기존 배포를 전환할 때는 먼저 PVC UID/PV·Ceph FSID·HTML/PDF·DB 계정과 비밀번호 해시·Secret 해시를 비공개 기록하고 AWS DB를 백업했다. `aws/verify-migration.py after`는 이 기록과 비교한다. 백업 파일을 Git에 게시하지 않는다.
 
 `aws/recover-cni.yml`은 API 초기화 뒤 CNI 설치 전에 중단된 초기 설치만 복구하는 제한된 도구다. API가 정상이고 Cilium이 없는 경우만 허용한다. 일반 설치나 정상 클러스터 재적용에는 사용하지 않는다.
 

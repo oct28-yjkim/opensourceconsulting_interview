@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd /home/yjkim/work/opensourceconsulting_interview-aws
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 python3 - <<'PY'
 import base64,json,pathlib,re,subprocess
 root=pathlib.Path('.')

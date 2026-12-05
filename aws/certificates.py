@@ -17,7 +17,9 @@ def install(staging=False,force_renewal=False,bootstrap=False):
     current=p.kubectl('-n',namespace,'get','cronjob','acme-renewer','--ignore-not-found','-o','json',capture=True)
     if not current.strip():
         assert bootstrap, 'Run bootstrap before manual certificate jobs'
-        assert not p.kubectl('-n','argocd','get','application','platform','--ignore-not-found','-o','name',capture=True).strip(), 'GitOps owns renewal; restore its CronJob through Git'
+        application_crd=p.kubectl('get','crd','applications.argoproj.io','--ignore-not-found','-o','name',capture=True)
+        if application_crd.strip():
+            assert not p.kubectl('-n','argocd','get','application','platform','--ignore-not-found','-o','name',capture=True).strip(), 'GitOps owns renewal; restore its CronJob through Git'
         p.apply(list(yaml.safe_load_all((ROOT/'acme-bootstrap.yaml').read_text())))
         current=p.kubectl('-n',namespace,'get','cronjob','acme-renewer','-o','json',capture=True)
     for name in ('platform-tls','platform-tls-staging'):

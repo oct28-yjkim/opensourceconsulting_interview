@@ -1,4 +1,4 @@
-"""Bootstrap the local web platform. Run with /opt/interview/.venv/bin/python."""
+"""Bootstrap AWS Secrets, Argo CD and the root Application; Argo CD owns services."""
 import base64
 import atexit
 import datetime as dt
@@ -19,9 +19,6 @@ import urllib.request
 import bcrypt
 import yaml
 from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
-from cryptography.x509.oid import NameOID, ExtendedKeyUsageOID
 
 ROOT = pathlib.Path(__file__).resolve().parent
 PAYLOAD = ROOT.parent
@@ -107,41 +104,7 @@ def ensure_certificates():
         assert x509.IPAddress(ipaddress.ip_address(urllib.parse.urlsplit(BASE).hostname)) in certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
         (STATE / 'ca.crt').write_bytes(pathlib.Path(ssl.get_default_verify_paths().cafile).read_bytes())
         return
-    cert_path = STATE / 'gateway.crt'
-    if cert_path.exists():
-        cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
-        assert cert.not_valid_after_utc > dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1), \
-            'Gateway certificate expires soon; renew certificates before continuing'
-        assert x509.IPAddress(ipaddress.ip_address(EDGE)) in cert.extensions.get_extension_for_class(
-            x509.SubjectAlternativeName).value, 'Gateway IP changed; reissue certificate'
-        return
-    assert not (STATE / 'ca.key').exists(), 'Incomplete certificate state; inspect before replacing'
-    now = dt.datetime.now(dt.timezone.utc)
-    ca_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'Interview Vagrant Local CA')])
-    ca = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
-          .public_key(ca_key.public_key()).serial_number(x509.random_serial_number())
-          .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=365))
-          .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
-          .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
-          .sign(ca_key, hashes.SHA256()))
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    leaf = (x509.CertificateBuilder()
-            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, EDGE)]))
-            .issuer_name(ca.subject).public_key(key.public_key()).serial_number(x509.random_serial_number())
-            .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=90))
-            .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
-            .add_extension(x509.SubjectAlternativeName([
-                x509.IPAddress(ipaddress.ip_address(EDGE)), x509.IPAddress(ipaddress.ip_address('127.0.0.1')),
-                x509.DNSName('localhost')]), critical=False)
-            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
-            .add_extension(x509.KeyUsage(True, False, True, False, False, False, False, False, False), critical=True)
-            .sign(ca_key, hashes.SHA256()))
-    for path, obj in [('ca.key', ca_key), ('gateway.key', key)]:
-        private_write(STATE / path, obj.private_bytes(serialization.Encoding.PEM,
-                      serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode())
-    (STATE / 'ca.crt').write_bytes(ca.public_bytes(serialization.Encoding.PEM))
-    cert_path.write_bytes(leaf.public_bytes(serialization.Encoding.PEM))
+    raise RuntimeError('AWS requires public TLS mode')
 
 
 def make_secret(name, namespace, values, secret_type='Opaque', labels=None):
@@ -173,18 +136,19 @@ def install_argocd(credentials):
     assert hashlib.sha256(cache.read_bytes()).hexdigest() == CONFIG['argocd_manifest_sha256'], \
         'Argo CD upstream manifest checksum mismatch'
     objects = list(yaml.safe_load_all(cache.read_text()))
-    omitted = {'argocd-dex-server', 'argocd-applicationset-controller', 'argocd-notifications-controller'}
     resources = {
         'argocd-application-controller': ('100m', '256Mi', '1Gi'),
         'argocd-repo-server': ('50m', '128Mi', '512Mi'),
         'argocd-server': ('50m', '128Mi', '512Mi'),
         'argocd-redis': ('25m', '32Mi', '128Mi')}
-    output = []
+    output, unused = [], []
     for obj in objects:
         if not obj:
             continue
         kind, name = obj['kind'], obj['metadata']['name']
-        if kind == 'Deployment' and name in omitted:
+        if any(name.startswith(prefix) for prefix in ('argocd-dex-', 'argocd-notifications-', 'argocd-applicationset-')):
+            unused.append({'apiVersion':obj['apiVersion'],'kind':kind,'metadata':{
+                'name':name, **({} if kind.startswith('Cluster') else {'namespace':'argocd'})}})
             continue
         if kind not in {'CustomResourceDefinition', 'ClusterRole', 'ClusterRoleBinding'}:
             obj['metadata']['namespace'] = 'argocd'
@@ -234,6 +198,7 @@ def install_argocd(credentials):
     else:
         kubectl('create', '-f', '-', data=json.dumps(secret))
     apply(output)
+    kubectl('delete','--ignore-not-found','--wait=false','-f','-',data=yaml.safe_dump_all(unused))
     apply(make_secret('interview-repository', 'argocd', {'type': 'git', 'url': CONFIG['repository']},
                       labels={'argocd.argoproj.io/secret-type': 'repository'}))
 
@@ -263,12 +228,6 @@ def login(username, password):
     return http('/auth/realms/master/protocol/openid-connect/token', 'POST',
                 {'grant_type': 'password', 'client_id': 'admin-cli',
                  'username': username, 'password': password}, form=True)['access_token']
-
-
-
-
-
-
 
 
 def resume_credentials():

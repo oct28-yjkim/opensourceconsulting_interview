@@ -1,17 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-ROOT=/home/yjkim/work/opensourceconsulting_interview-aws
-SOURCE=/mnt/c/Users/se4of/Documents/ChatGPT/Interview
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 mkdir -p infra scripts config inventory/aws/group_vars docs aws
-cp "$SOURCE"/infra/*.tf infra/
-cp "$SOURCE"/infra/terraform.tfvars.example infra/
-cp "$SOURCE"/scripts/setup-wsl.sh "$SOURCE"/scripts/aws-preflight.sh scripts/
-cp "$SOURCE"/versions.json "$SOURCE"/requirements.txt ./
-cp "$SOURCE"/docs/aws-kubespray-plan.md docs/
-cp "$SOURCE"/inventory/lab/group_vars/*.yml inventory/aws/group_vars/
-cp "$SOURCE"/scripts/disk_guard.py scripts/
 if ! grep -q '^inventory/aws/hosts.yaml$' .gitignore; then
   printf '\n.tools/\n.cache/\n.venv/\ninfra/.terraform/\n*.tfstate\n*.tfstate.*\n*.tfplan\n*.tfvars\n*.tfvars.json\n!*.tfvars.example\ninventory/aws/hosts.yaml\n' >> .gitignore
 fi

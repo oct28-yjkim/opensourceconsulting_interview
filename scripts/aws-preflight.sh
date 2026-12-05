@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-ROOT=/home/yjkim/work/opensourceconsulting_interview-aws
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 mkdir -p .local/aws-preflight
 aws sts get-caller-identity > .local/aws-preflight/identity.json

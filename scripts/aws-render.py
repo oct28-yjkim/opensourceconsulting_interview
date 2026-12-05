@@ -6,7 +6,7 @@ import shutil
 import yaml
 
 os.umask(0o077)
-ROOT=pathlib.Path('/home/yjkim/work/opensourceconsulting_interview-aws')
+ROOT=pathlib.Path(__file__).resolve().parent.parent
 data=json.loads((ROOT/'.local/terraform-output.json').read_text())['lab']['value']
 nodes=data['nodes']
 key=ROOT/'.local/interview-aws'
@@ -44,7 +44,7 @@ bootstrap=json.loads(json.dumps(inventory))
 bootstrap['all']['hosts']['bastion']={'ansible_host':nodes['bastion']['public_ip']}
 bootstrap['all']['children']['management']={'hosts':{'bastion':{}}}
 (ROOT/'.local/bootstrap-hosts.yaml').write_text(yaml.safe_dump(bootstrap,sort_keys=False))
-lab=json.loads((ROOT/'vagrant/lab.json').read_text())
+lab=json.loads((ROOT/'aws/lab-template.json').read_text())
 lab.update({'environment':'aws','ssh_user':'ubuntu','ssh_key':'/home/ubuntu/.ssh/interview-lab',
             'public_ip':nodes['worker1']['public_ip'],'ceph_volume_id':data['volumes']['ceph'],
             'public_management':False})

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Planned reboot for this non-HA lab. Requires AWS credentials only on the PC.
 set -euo pipefail
-ROOT=/home/yjkim/work/opensourceconsulting_interview-aws
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 node="${1:?Specify worker1 or worker2}"
 case "$node" in worker1|worker2) ;; *) exit 2;; esac

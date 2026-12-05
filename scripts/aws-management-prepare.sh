@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ROOT=/home/yjkim/work/opensourceconsulting_interview-aws
-SOURCE=/mnt/c/Users/se4of/Documents/ChatGPT/Interview
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-.venv/bin/python "$SOURCE/scripts/aws-stage.py"
+.venv/bin/python scripts/aws-stage.py
 export ANSIBLE_CONFIG="$ROOT/.tools/kubespray/ansible.cfg"
 .venv/bin/ansible-playbook -i .local/bootstrap-hosts.yaml aws/bootstrap.yml --limit bastion --become > .local/management-bootstrap.log 2>&1 || { tail -n 40 .local/management-bootstrap.log; exit 1; }
 rsync -az -e "ssh -F $ROOT/.local/ssh_config" .local/payload/ bastion:/opt/interview/
