@@ -3,6 +3,7 @@
 1차는 로컬 Vagrant와 VirtualBox로 Kubernetes를 구성하고, 2차는 AWS EC2로 옮긴다.
 
 - [1차 Vagrant 실행 가이드](docs/vagrant.md)
+- [문서·스크립트 정리 및 단계별 실행 계획](docs/cleanup-plan.md)
 - [Argo CD·Keycloak 웹 접속과 운영](docs/platform.md)
 - [이력서·PDF·Rook-Ceph·검증 결과](docs/resume.md)
 - [최소 Prometheus·Ceph 그래프](docs/monitoring.md)
