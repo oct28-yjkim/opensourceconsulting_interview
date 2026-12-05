@@ -3,6 +3,8 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: service-resume
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
 automountServiceAccountToken: false
 ---
 # 로그인 프록시 Pod의 Kubernetes 계정.
@@ -10,6 +12,8 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: resume-auth
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
 automountServiceAccountToken: false
 ---
 # 이력서 파일용 Ceph 디스크 1Gi. Argo CD가 앱을 지워도 이 PVC는 보존한다.
@@ -18,6 +22,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: resume-content
   annotations:
+    argocd.argoproj.io/sync-wave: "-10"
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes: [ReadWriteOnce]
@@ -29,6 +34,8 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: resume-nginx
+  annotations:
+    argocd.argoproj.io/sync-wave: "-10"
 data:
   nginx.conf: |
     worker_processes 1;
@@ -77,6 +84,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: resume-web
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   replicas: 1
   strategy: {type: Recreate}
@@ -114,6 +123,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: resume-web
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   selector: {app: resume-web}
   ports: [{name: http, port: 8080, targetPort: http}]
@@ -123,6 +134,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: resume-auth
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   replicas: 1
   selector: {matchLabels: {app: resume-auth}}
@@ -184,6 +197,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: resume-auth
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   selector: {app: resume-auth}
   ports: [{name: http, port: 4180, targetPort: http}]
@@ -193,6 +208,8 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: resume-only-auth
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   podSelector: {matchLabels: {app: resume-web}}
   policyTypes: [Ingress]
@@ -205,6 +222,8 @@ apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
   name: resume-auth-only-gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   endpointSelector: {matchLabels: {app: resume-auth}}
   ingress:
@@ -216,6 +235,8 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
   name: resume
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   parentRefs: [{name: platform, namespace: platform-gateway, sectionName: https}]
   rules:

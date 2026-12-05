@@ -4,6 +4,9 @@ kind: CephCluster
 metadata:
   name: rook-ceph
   namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   cephVersion: {image: quay.io/ceph/ceph:v20.2.4, allowUnsupported: false}
   dataDirHostPath: /var/lib/rook
@@ -34,7 +37,7 @@ spec:
     useAllDevices: false
     nodes:
       - name: worker1
-        devices: [{name: __CEPH_DISK__}]
+        devices: [{name: {{ required "cephDisk is required" .Values.cephDisk | quote }}}]
   cephConfig:
     global:
       osd_pool_default_size: '1'
@@ -48,6 +51,9 @@ kind: CephBlockPool
 metadata:
   name: builtin-mgr
   namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "20"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   name: .mgr
   replicated: {size: 1, requireSafeReplicaSize: false}
@@ -58,6 +64,9 @@ kind: CephBlockPool
 metadata:
   name: resume-pool
   namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "20"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   failureDomain: host
   replicated: {size: 1, requireSafeReplicaSize: false}
@@ -67,6 +76,9 @@ apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
   name: rook-resume-rbd
+  annotations:
+    argocd.argoproj.io/sync-wave: "20"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 provisioner: rook-ceph.rbd.csi.ceph.com
 parameters:
   clusterID: rook-ceph
@@ -92,6 +104,9 @@ kind: HTTPRoute
 metadata:
   name: ceph-dashboard
   namespace: rook-ceph
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   parentRefs: [{name: platform, namespace: platform-gateway, sectionName: https}]
   rules:

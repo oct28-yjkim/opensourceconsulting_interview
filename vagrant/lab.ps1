@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('help','up','cluster','storage','platform','resume','monitoring','publish','sync','check','status','ssh','halt')]
+    [ValidateSet('help','up','cluster','bootstrap','publish','sync','check','status','ssh','halt')]
     [string]$Action = 'help',
     [string]$Machine = 'bastion',
     [string]$RuntimePath = (Join-Path $env:LOCALAPPDATA 'InterviewLab\vagrant')
@@ -65,7 +65,7 @@ function Stage-Lab {
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'kubespray\group_vars\k8s_cluster.yml') -Destination $groups -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'lab.json') -Destination (Join-Path $runtimeRoot 'payload\lab.json') -Force
     $privateContent = Join-Path $sourceRoot '.local\resume-content'
-    $contentSource = if (Test-Path -LiteralPath (Join-Path $privateContent 'index.html')) { '.local\resume-content' } else { 'apps\resume' }
+    $contentSource = if (Test-Path -LiteralPath (Join-Path $privateContent 'index.html')) { '.local\resume-content' } else { 'gitops\vagrant\resume' }
     foreach ($pair in @(@($contentSource,'payload\resume\content'), @('gitops\vagrant\resume','payload\resume\gitops'))) {
         $from = Join-Path $sourceRoot $pair[0]
         $to = Join-Path $runtimeRoot $pair[1]
@@ -127,7 +127,8 @@ function Export-WebAccess {
 # 1. Windows에서 VM을 만들고, 2. Bastion에서 해당 설치 파일을 실행한다.
 switch ($Action) {
     'help' {
-        Write-Host 'Install: up -> cluster -> storage -> platform -> resume -> monitoring'
+        Write-Host 'Install: up -> cluster (Kubespray -> Argo CD -> platform -> resume)'
+        Write-Host 'Existing cluster: bootstrap (adopt existing resources; preserve data)'
         Write-Host 'Operate: status | check | ssh [-Machine bastion|cp1|worker1|worker2] | halt'
         Write-Host 'Update: sync (copy code only) | publish (replace resume, keep a private backup)'
         return
@@ -151,14 +152,11 @@ Invoke-Vagrant @('provision', 'bastion', '--provision-with', 'payload,refresh-pa
 # 이 표가 각 명령에서 실제로 실행하는 파일이다.
 $commands = @{
     cluster = 'bash /opt/interview/cluster.sh'
-    storage = '/opt/interview/.venv/bin/python /opt/interview/resume/storage.py'
-    platform = 'bash /opt/interview/platform.sh'
-    resume = '/opt/interview/.venv/bin/python /opt/interview/resume/install.py'
-    monitoring = '/opt/interview/.venv/bin/python /opt/interview/resume/monitoring.py'
+    bootstrap = '/opt/interview/.venv/bin/python /opt/interview/platform/install.py'
     publish = '/opt/interview/.venv/bin/python /opt/interview/resume/publish.py --replace'
     check = 'bash /opt/interview/check.sh'
 }
 if ($commands.ContainsKey($Action)) {
     Invoke-Vagrant @('ssh', 'bastion', '-c', $commands[$Action])
 }
-if ($Action -in @('platform', 'resume')) { Export-WebAccess }
+if ($Action -in @('cluster', 'bootstrap')) { Export-WebAccess }

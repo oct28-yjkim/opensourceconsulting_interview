@@ -16,4 +16,5 @@ install -d -m 755 /home/vagrant/.local/bin
 install -m 600 inventory/artifacts/admin.conf /home/vagrant/.kube/config
 install -m 755 inventory/artifacts/kubectl /home/vagrant/.local/bin/kubectl
 /home/vagrant/.local/bin/kubectl wait --for=condition=Ready nodes --all --timeout=300s
-echo 'Kubernetes ready. Next: lab.ps1 storage.'
+echo 'Kubernetes ready. Bootstrapping Argo CD and GitOps applications.'
+exec .venv/bin/python platform/install.py

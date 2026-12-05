@@ -2,4 +2,13 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: resume
 resources:
-  - resources.yaml
+- resources.yaml
+- seed.yaml
+configMapGenerator:
+- name: resume-sample
+  files:
+  - index.html
+  options:
+    disableNameSuffixHash: true
+    annotations:
+      argocd.argoproj.io/sync-wave: '-10'

@@ -10,7 +10,10 @@ flowchart LR
   G -->|/auth| K[Keycloak]
   K --> PG[PostgreSQL]
   G -->|/argocd| CD[Argo CD]
-  Git[Git의 이력서 YAML] --> CD
+  Git[Git의 platform·resume 선언] --> CD
+  CD -. 플랫폼 배포 .-> K
+  CD -. 플랫폼 배포 .-> PG
+  CD -. 플랫폼 배포 .-> C
   CD -. 배포 .-> A
   CD -. 배포 .-> N
   G -->|/ceph-dashboard| D[Ceph Dashboard]
@@ -45,20 +48,48 @@ $lab = '\\wsl.localhost\Ubuntu\home\yjkim\work\opensourceconsulting_interview\va
 function lab { powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab @args }
 ```
 
-아래 순서로 **한 단계씩** 실행한다. 실패하면 출력된 원인을 해결한 뒤 그 단계부터 다시 실행한다.
+새 설치는 아래 두 명령으로 진행한다.
 
-| 순서 | 명령 | 설치하는 것 | 완료 기준 |
-|---|---|---|---|
-| 1 | `lab up` | VM 4대, SSH, Bastion의 Kubespray | `lab status`에서 모두 running |
-| 2 | `lab cluster` | Kubernetes·containerd·Cilium | Kubernetes 노드 3대 Ready |
-| 3 | `lab storage` | Rook·Ceph·RBD StorageClass | CephCluster와 resume-pool Ready |
-| 4 | `lab platform` | PG·Keycloak·Argo CD·HTTPS | 각 workload 준비 완료, Gateway Programmed |
-| 5 | `lab resume` | 로그인 설정·이력서 저장·Argo CD Application | resume Application Synced / Healthy |
-| 6 | `lab monitoring` | 단일 Prometheus·Ceph 조회 주소 | Prometheus 준비 완료, 설정 검사 성공 |
+| 순서 | 명령 | 수행하는 것 |
+|---|---|---|
+| 1 | `lab up` | VM 4대와 Bastion의 Kubespray 준비 |
+| 2 | `lab cluster` | Kubernetes·Cilium → Argo CD → platform → resume 자동 설치 |
 
-Kubespray는 `vagrant/lab.json`의 버전·커밋으로 고정한다. Kubernetes·Cilium 옵션은 `kubespray/group_vars/k8s_cluster.yml`에 있다. Argo CD는 `codex/vagrant-lab` 브랜치의 `gitops/vagrant/resume`만 동기화한다. 인프라·Keycloak·Ceph 설치는 위 명령으로 수행한다.
+**이미 설치한 현재 환경은 `lab bootstrap`으로 전환한다.** Kubespray를 다시 실행하지 않고 기존 이름·PVC·계정을 유지한 채 Argo CD에 플랫폼 관리를 넘긴다. `lab check`로 결과를 확인한다.
 
-이미 설치한 환경은 `lab status`, `lab check`부터 실행한다. 꺼진 VM은 `lab up`으로 켠다. `lab sync`는 변경된 설치 파일만 Bastion으로 복사한다. 서비스 설정을 바꾸려면 해당 설치 단계를 다시 실행한다. GitOps YAML 변경은 Git에 올리면 Argo CD가 반영한다.
+설치 단순화의 기준은 다음과 같다.
+
+- Vagrant·Kubespray: 서버·OS·Kubernetes·Cilium·기본 DNS를 만든다.
+- `platform/install.py`: 전용 디스크 검사, 기존 비밀번호·인증서 준비, Argo CD 최초 설치, 상위 `lab` Application 등록만 담당한다.
+- Argo CD `platform`: Rook·CSI·Ceph·PG·Keycloak·Gateway·Prometheus를 설치한다. 계정·Dashboard 연결은 Sync Job으로 설정한다.
+- Argo CD `resume`: 로그인 프록시·Nginx·읽기 전용 이력서 PVC를 관리한다. 빈 PVC에는 공개 샘플을 한 번만 넣는다.
+
+### Sync wave와 준비 조건
+
+상위 `lab`은 **wave 10의 platform이 Synced·Healthy이고 Sync Job까지 성공한 뒤**, wave 20의 resume을 등록한다. `Application` 사용자 정의 health 검사로 자식 상태를 전파한다. Application 이름만 순서대로 생성하는 방식으로는 이 준비 순서를 보장할 수 없다.
+
+| Application | Wave | 설치 대상 / 다음 단계 조건 |
+|---|---|---|
+| platform | 0 | Rook·CSI 공식 차트, CRD·Operator 준비 |
+| platform | 10 | CephCluster Ready |
+| platform | 20 | Ceph 풀 Ready, StorageClass |
+| platform | 25 | PG PVC Bound, Gateway·기본 Service·경로 |
+| platform | 30 | PostgreSQL Ready |
+| platform | 40 | Keycloak Ready, 로그인 경로 |
+| platform | 45 → 50 | 설정 스크립트 → realm·클라이언트·사용자 설정 Job 성공 |
+| platform | 60 | Prometheus Ready. Ceph FSID는 Secret의 해당 키에서 읽음 |
+| platform | 65 → 70 | 설정 스크립트 → Dashboard의 Prometheus 연결 Job 성공 |
+| resume | -10 → -5 → 0 | PVC·설정 → 기존 파일 보존/샘플 준비 Job → 웹·인증 프록시 |
+
+작은 wave부터 시작하며, 앞 단계가 준비되지 않으면 다음 단계로 넘어가지 않는다. wave는 **Application 내부 순서**다. 서로 다른 Application의 순서는 상위 `lab`과 자식 health 검사로 연결한다. 설치 이후 두 Application은 각자의 Git 변경을 동기화하며, 매번 모든 서비스를 다시 설치하지 않는다.
+
+플랫폼 자동 삭제는 꺼 두었다. PVC·Ceph에는 삭제 보호를 두고, 기존 데이터를 새 볼륨으로 교체하지 않는다. 비밀번호·TLS 개인키·실제 이력서는 공개 Git에 넣지 않는다. Secret 초기 주입과 개인 파일 게시만 비공개 작업으로 남긴다.
+
+Kubespray 버전은 `vagrant/lab.json`, Kubernetes·Cilium 옵션은 `kubespray/group_vars/k8s_cluster.yml`, Argo CD 최초 설치 버전은 `vagrant/payload/platform/config.yaml`에 있다. Kubespray의 기본 Argo CD addon 대신 현재의 고정 버전·최소 자원 설정을 Kubespray 직후 자동 실행한다.
+
+GitOps 설치 정의는 [상위 Application](gitops/bootstrap/templates/applications.yaml), [플랫폼](gitops/platform), [이력서](gitops/vagrant/resume)에 있다. `lab sync`는 설치 파일 복사만 한다. GitOps 변경은 `codex/vagrant-lab`에 push하면 Argo CD가 반영한다. 실패 시 해당 Application의 전체 Sync를 실행한다. 일부 리소스만 선택한 Sync에서는 설정 Hook이 실행되지 않으므로 초기 설치에 사용하지 않는다.
+
+이 자동 설치 경로는 Vagrant 기준이다. AWS는 별도 브랜치의 기존 설치를 유지한다. 플랫폼 차트의 주소·포트·디스크 입력은 분리했지만, AWS 적용에는 관리 경로 제한과 공인 인증서 갱신을 포함한 별도 검증이 필요하다.
 
 ## 접속과 점검
 
@@ -85,7 +116,7 @@ Import-Certificate -FilePath "$env:LOCALAPPDATA\InterviewLab\vagrant\.generated\
 | PVC | 현재 사용하는 위 3개 PVC Bound, StorageClass `rook-resume-rbd` |
 | Gateway / Route | Gateway Programmed=True, 각 Route의 Accepted·ResolvedRefs=True |
 | CephCluster / pool | phase Ready. 단일 복제와 커널 인증키 호환에 따른 HEALTH_WARN은 남아 있음 |
-| Application | resume Synced / Healthy |
+| Application | lab·platform·resume 모두 Synced / Healthy, 마지막 Sync Succeeded |
 | 웹 기능 | 로그아웃 상태에서 `/`·`/resume.pdf`가 로그인 요구 → viewer 로그인 후 열람 |
 | 권한 | viewer는 Argo CD 관리 불가, operator는 관리 가능 |
 | 그래프 | Ceph Dashboard에 용량·IOPS·지연 그래프 표시. 새 설치 후 수집까지 약 1분 대기 |
@@ -101,9 +132,9 @@ kubectl -n resume logs <Pod이름> --tail=50
 
 ## 이력서 교체와 종료
 
-새 체크아웃은 `apps/resume/index.html` 샘플을 사용한다. 실제 파일은 저장소의 `.local/resume-content/index.html`과 선택 사항인 `resume.pdf`에 둔다. 현재 PC에는 실제 파일이 준비되어 있다. `.local`은 Git에서 제외한다.
+새 체크아웃은 `gitops/vagrant/resume/index.html` 샘플을 사용한다. 실제 파일은 저장소의 `.local/resume-content/index.html`과 선택 사항인 `resume.pdf`에 둔다. 현재 PC에는 실제 파일이 준비되어 있다. `.local`은 Git에서 제외한다.
 
-`lab resume`은 기존 파일과 내용이 다르면 중단한다. 의도적으로 교체할 때 `lab publish`를 실행하면 기존 파일을 Bastion에 비공개 백업한 후 새 파일을 올린다. HTML·PDF는 파일별로 교체되며 두 파일을 묶은 트랜잭션은 아니다. 브라우저 사용자에게 업로드 권한은 없다.
+자동 설치의 seed Job은 기존 파일을 변경하지 않는다. 실제 이력서로 교체할 때 `lab publish`를 실행하면 기존 파일을 Bastion에 비공개 백업한 후 새 파일을 올린다. HTML·PDF는 파일별로 교체되며 두 파일을 묶은 트랜잭션은 아니다. 브라우저 사용자에게 업로드 권한은 없다.
 
 VM 종료는 `lab halt`, 다시 시작은 `lab up`이다. `.vagrant`, `.generated`, VM 디스크를 지우면 접속 정보나 데이터를 잃을 수 있다. Bastion의 비밀번호·인증서는 `~/.local/share/interview-lab/web`에 있다. 정기 외부 백업과 자동 인증서 갱신은 구현하지 않았다.
 

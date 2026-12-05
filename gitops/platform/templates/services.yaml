@@ -4,6 +4,9 @@ kind: PersistentVolumeClaim
 metadata:
   name: postgres-data-ceph
   namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: rook-resume-rbd
@@ -15,6 +18,8 @@ kind: ConfigMap
 metadata:
   name: postgres-init
   namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
 data:
   001-keycloak.sh: |
     #!/usr/bin/env bash
@@ -31,6 +36,8 @@ kind: Service
 metadata:
   name: postgres
   namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
 spec:
   selector: {app: postgres}
   ports: [{name: postgres, port: 5432, targetPort: 5432}]
@@ -41,6 +48,8 @@ kind: StatefulSet
 metadata:
   name: postgres
   namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "30"
 spec:
   serviceName: postgres
   replicas: 1
@@ -53,7 +62,7 @@ spec:
       securityContext: {runAsUser: 999, runAsGroup: 999, fsGroup: 999, fsGroupChangePolicy: OnRootMismatch}
       containers:
         - name: postgres
-          image: __POSTGRES_IMAGE__
+          image: {{ .Values.postgresImage }}
           args: [postgres, '-c', max_connections=30, '-c', shared_buffers=64MB]
           ports: [{containerPort: 5432, name: postgres}]
           env:
@@ -87,6 +96,8 @@ kind: NetworkPolicy
 metadata:
   name: postgres-only-keycloak
   namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
 spec:
   podSelector: {matchLabels: {app: postgres}}
   policyTypes: [Ingress]
@@ -100,6 +111,8 @@ kind: Service
 metadata:
   name: keycloak
   namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "40"
 spec:
   selector: {app: keycloak}
   ports: [{name: http, port: 8080, targetPort: 8080}]
@@ -110,6 +123,8 @@ kind: Deployment
 metadata:
   name: keycloak
   namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "40"
 spec:
   replicas: 1
   strategy: {type: Recreate}
@@ -122,7 +137,7 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000}
       containers:
         - name: keycloak
-          image: __KEYCLOAK_IMAGE__
+          image: {{ .Values.keycloakImage }}
           args: [start, '--cache=local']
           env:
             - {name: KC_DB, value: postgres}
@@ -133,11 +148,11 @@ spec:
             - {name: KC_DB_POOL_INITIAL_SIZE, value: '1'}
             - {name: KC_DB_POOL_MIN_SIZE, value: '1'}
             - {name: KC_DB_POOL_MAX_SIZE, value: '10'}
-            - {name: KC_HOSTNAME, value: '__BASE_URL__/auth'}
+            - {name: KC_HOSTNAME, value: '{{ .Values.baseURL }}/auth'}
             - {name: KC_HTTP_RELATIVE_PATH, value: /auth}
             - {name: KC_HTTP_ENABLED, value: 'true'}
             - {name: KC_PROXY_HEADERS, value: xforwarded}
-            - {name: KC_PROXY_TRUSTED_ADDRESSES, value: '__EDGE_IP__/32,10.234.0.0/16'}
+            - {name: KC_PROXY_TRUSTED_ADDRESSES, value: '{{ .Values.edgeIP }}/32,10.234.0.0/16'}
             - {name: KC_HEALTH_ENABLED, value: 'true'}
             - {name: KC_HTTP_MANAGEMENT_RELATIVE_PATH, value: /}
             - {name: KC_BOOTSTRAP_ADMIN_USERNAME, value: bootstrap-admin}
@@ -165,6 +180,8 @@ kind: CiliumNetworkPolicy
 metadata:
   name: keycloak-via-gateway
   namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "40"
 spec:
   endpointSelector: {matchLabels: {app: keycloak}}
   ingress:
@@ -177,12 +194,14 @@ kind: Gateway
 metadata:
   name: platform
   namespace: platform-gateway
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
 spec:
   gatewayClassName: cilium
   listeners:
     - name: https
       protocol: HTTPS
-      port: 8443
+      port: {{ .Values.gatewayPort }}
       tls:
         mode: Terminate
         certificateRefs: [{name: platform-tls}]
@@ -197,6 +216,8 @@ kind: HTTPRoute
 metadata:
   name: keycloak
   namespace: keycloak
+  annotations:
+    argocd.argoproj.io/sync-wave: "40"
 spec:
   parentRefs: [{name: platform, namespace: platform-gateway, sectionName: https}]
   rules:
@@ -206,8 +227,8 @@ spec:
           requestHeaderModifier:
             set:
               - {name: X-Forwarded-Proto, value: https}
-              - {name: X-Forwarded-Host, value: '__EDGE_IP__:8443'}
-              - {name: X-Forwarded-Port, value: '8443'}
+              - {name: X-Forwarded-Host, value: {{ trimPrefix "https://" .Values.baseURL | quote }}}
+              - {name: X-Forwarded-Port, value: {{ .Values.gatewayPort | quote }}}
             remove: [Forwarded, X-Forwarded-Prefix]
       backendRefs: [{name: keycloak, port: 8080}]
 ---
@@ -217,6 +238,8 @@ kind: HTTPRoute
 metadata:
   name: argocd
   namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "25"
 spec:
   parentRefs: [{name: platform, namespace: platform-gateway, sectionName: https}]
   rules:

@@ -1,0 +1,39 @@
+# App-of-apps는 자식 Application의 상태를 전파해야 wave 순서를 지킬 수 있다.
+resource.customizations.health.argoproj.io_Application: |
+  local hs = {status = "Progressing", message = "Waiting for child sync and health"}
+  local function contains(actual, desired)
+    if type(desired) ~= "table" then return actual == desired end
+    if type(actual) ~= "table" then return false end
+    for k, v in pairs(desired) do
+      if not contains(actual[k], v) then return false end
+    end
+    return true
+  end
+  if obj.status and obj.status.sync and obj.status.health then
+    local s = obj.status
+    if s.health.status == "Degraded" then return s.health end
+    if s.operationState and (s.operationState.phase == "Failed" or s.operationState.phase == "Error") then
+      return {status = "Degraded", message = s.operationState.message or "Sync failed"}
+    end
+    local compared = s.sync.comparedTo or {}
+    local same = contains(compared.sources or compared.source, obj.spec.sources or obj.spec.source)
+    if same and s.sync.status == "Synced" and s.health.status == "Healthy"
+       and s.operationState and s.operationState.phase == "Succeeded" then
+      return {status = "Healthy", message = "Child sync and hooks completed"}
+    end
+  end
+  return hs
+# 단일 복제의 HEALTH_WARN은 허용하지만 Ready 이전에는 다음 wave를 진행하지 않는다.
+resource.customizations.health.ceph.rook.io_CephCluster: |
+  if obj.status and obj.status.ceph and obj.status.ceph.health == "HEALTH_ERR" then
+    return {status = "Degraded", message = "Ceph HEALTH_ERR"}
+  end
+  local phase = obj.status and obj.status.phase or ""
+  if phase == "Ready" then return {status = "Healthy", message = "Ceph Ready (single replica lab)"} end
+  if phase == "Error" then return {status = "Degraded", message = "Ceph error"} end
+  return {status = "Progressing", message = "Waiting for Ceph Ready"}
+resource.customizations.health.ceph.rook.io_CephBlockPool: |
+  local phase = obj.status and obj.status.phase or ""
+  if phase == "Ready" then return {status = "Healthy", message = "Pool Ready"} end
+  if phase == "Failure" then return {status = "Degraded", message = "Pool failed"} end
+  return {status = "Progressing", message = "Waiting for pool Ready"}

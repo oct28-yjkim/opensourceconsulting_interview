@@ -1,0 +1,102 @@
+operatorConfig:
+  namespace: rook-ceph
+  driverSpecDefaults:
+    imageSet:
+      name: rook-csi-operator-image-set-configmap
+    enableMetadata: true
+    deployCsiAddons: false
+    snapshotPolicy: none
+    nodePlugin:
+      kubeletDirPath: /var/lib/kubelet
+    controllerPlugin:
+      replicas: 1
+      deploymentStrategy:
+        type: Recreate
+drivers:
+  rbd:
+    enabled: true
+    name: rook-ceph.rbd.csi.ceph.com
+    nodePlugin:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                - worker1
+                - worker2
+      resources:
+        plugin:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 384Mi
+        registrar:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        liveness:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+    controllerPlugin:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                - worker2
+      resources:
+        plugin:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 384Mi
+        provisioner:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        attacher:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        resizer:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        snapshotter:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        liveness:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+      replicas: 1
+  cephfs:
+    enabled: false
+  nfs:
+    enabled: false
+  nvmeof:
+    enabled: false

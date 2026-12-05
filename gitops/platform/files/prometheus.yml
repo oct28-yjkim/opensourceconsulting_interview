@@ -1,0 +1,18 @@
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 30s
+scrape_configs:
+  - job_name: ceph-mgr
+    fallback_scrape_protocol: PrometheusText0.0.4
+    static_configs:
+      - targets: ['rook-ceph-mgr.rook-ceph.svc.cluster.local:9283']
+        labels: {cluster: __CEPH_FSID__, namespace: rook-ceph}
+  - job_name: ceph-exporter
+    fallback_scrape_protocol: PrometheusText0.0.4
+    static_configs:
+      - targets: ['rook-ceph-exporter.rook-ceph.svc.cluster.local:9926']
+        labels: {cluster: __CEPH_FSID__, namespace: rook-ceph}
+  - job_name: prometheus
+    static_configs:
+      - targets: ['127.0.0.1:9090']

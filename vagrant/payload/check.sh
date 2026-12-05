@@ -7,4 +7,4 @@ kubectl get deployments,statefulsets,daemonsets -A
 kubectl get pvc -A
 kubectl get gateways,httproutes -A
 kubectl -n rook-ceph get cephcluster,cephblockpool
-kubectl -n argocd get application resume
+kubectl -n argocd get applications

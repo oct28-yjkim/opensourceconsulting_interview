@@ -1,0 +1,4 @@
+apiVersion: v2
+name: interview-bootstrap
+version: 1.0.0
+description: 플랫폼 준비 후 이력서 Application을 등록한다.

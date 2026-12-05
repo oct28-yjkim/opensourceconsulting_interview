@@ -85,7 +85,7 @@ flowchart TD
 
 PG 4Gi, 이력서 1Gi, Prometheus 1Gi는 모두 `rook-resume-rbd` StorageClass를 사용한다. PV의 `Retain`은 PVC 삭제 후 실제 볼륨을 보존하는 정책이며 백업이나 이중화를 뜻하지 않는다. Prometheus는 단일 인스턴스이고 시계열 보관은 24시간/256MB 기준이다. WAL 등을 위한 여유 공간은 별도로 필요하다.
 
-Kubespray는 클러스터 기반, 설치 코드는 Ceph·인증·모니터링, Argo CD는 이력서 앱을 관리한다. GitOps가 이력서 PDF 본문을 저장하는 것은 아니며, 관리자가 비공개 게시 작업으로 파일을 PVC에 올린다.
+Vagrant의 현재 설치는 Kubespray 이후 Argo CD가 `platform`과 `resume`을 순서대로 배포한다. 플랫폼에는 Ceph·PG·Keycloak·Gateway·Prometheus가 포함된다. AWS는 별도 브랜치의 기존 설치 경로를 유지한다. 최신 설치 순서와 sync wave는 [README](../README.md)를 따른다. GitOps가 이력서 PDF 본문을 저장하는 것은 아니며, 관리자가 비공개 게시 작업으로 파일을 PVC에 올린다.
 
 ## 3. 웹페이지 주소와 접근 방법
 
@@ -186,6 +186,8 @@ Argo CD는 선언한 앱 상태를 Git과 맞추고, Keycloak은 사용자 인�
 이는 원래 과제의 시행착오 요구(증상·원인·조치)에 대한 사례다. 현재 상태 확인과 과거 검증 결과를 구분하며, 재부팅·장애 중 상태를 정상으로 기록하지 않는다.
 
 ## 6. 확인 결과와 화면 증빙
+
+아래 표와 PDF 화면은 GitOps 관리 범위를 확장하기 전의 조회 결과다. 현재 Application 점검은 README의 `lab check`를 따른다.
 
 | 확인 항목 | Vagrant | AWS |
 | --- | --- | --- |
