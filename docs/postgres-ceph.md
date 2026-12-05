@@ -15,7 +15,7 @@
 
 ## 설치와 이전
 
-새 환경 설치 순서는 `deploy` → `storage` → `platform` → `resume`이다. `storage`가 Rook·CSI·Ceph·SC를 먼저 준비하고 `platform`이 Ceph PVC로 새 PG를 초기화한다. 기존 local PG가 있는 상태에서 `platform`을 실행하면 자동 전환하지 않고 중단한다.
+새 환경은 [설치 절차](vagrant.md)를 따른다. `storage`가 Ceph·SC를 먼저 준비하고 `platform`이 Ceph PVC로 새 PG를 초기화하므로 이 문서의 이전 명령은 필요하지 않다. 기존 local PG가 있는 상태에서 `platform`을 실행하면 자동 전환하지 않고 중단한다.
 
 기존 환경의 이전은 Windows PowerShell에서 실행한다. Keycloak을 잠시 중지하므로 이력서·Argo CD의 새 SSO 로그인에 일시적인 영향이 있다.
 
@@ -74,6 +74,5 @@ Bastion에서 실제 Pod → PVC → CSI 연결과 로그인까지 확인한다.
 ```bash
 ~/.local/bin/kubectl -n keycloak get pods,pvc -o wide
 ~/.local/bin/kubectl get storageclass rook-resume-rbd
-/opt/interview/.venv/bin/python /opt/interview/platform/verify.py
-/opt/interview/.venv/bin/python /opt/interview/resume/verify.py
+/opt/interview/.venv/bin/python /opt/interview/verify-lab.py --stage platform --deep
 ```

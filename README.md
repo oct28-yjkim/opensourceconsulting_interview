@@ -1,44 +1,60 @@
-# Kubernetes 면접 실습 환경
+# Kubernetes 이력서 서비스 실습
 
-1차는 로컬 Vagrant와 VirtualBox로 Kubernetes를 구성하고, 2차는 AWS EC2로 옮긴다.
+Windows의 Vagrant·VirtualBox VM 4대에 Kubespray로 Kubernetes를 구성했다. Cilium Gateway가 HTTPS를 처리하고, Keycloak 로그인 후 Ceph에 저장한 이력서를 제공한다. Argo CD는 이력서 애플리케이션을 GitOps로 배포한다.
 
-- [1차 Vagrant 실행 가이드](docs/vagrant.md)
-- [문서·스크립트 정리 및 단계별 실행 계획](docs/cleanup-plan.md)
-- [Argo CD·Keycloak 웹 접속과 운영](docs/platform.md)
-- [이력서·PDF·Rook-Ceph·검증 결과](docs/resume.md)
-- [최소 Prometheus·Ceph 그래프](docs/monitoring.md)
-- [PostgreSQL Ceph 이전·백업](docs/postgres-ceph.md)
-- [2차 AWS 아키텍처 기준안](docs/architecture.md)
-- [공통 Kubespray 설정](kubespray/group_vars/k8s_cluster.yml)
+## 읽는 순서
 
-기본 로컬 구성은 Control Plane 1대, Worker 2대, Bastion 1대이며 VM 메모리 합계는 19 GiB다. Cilium Gateway API가 Worker 1에서 HTTPS 요청을 받아 이력서, Argo CD, Keycloak, Ceph Dashboard로 전달한다. 이력서는 Keycloak 로그인 후 열람하며, `service-resume` ServiceAccount로 실행되는 Nginx가 Ceph의 파일을 읽기 전용으로 제공한다. Argo CD도 Keycloak SSO를 사용한다. PostgreSQL은 Worker 2에서 실행하며 Keycloak 데이터를 Ceph RBD PVC 4Gi에 저장한다.
+1. [설치·점검·종료 절차](docs/vagrant.md): 단계별 명령, 선행 조건, 정상 기준
+2. [플랫폼 구조·접속·TLS](docs/platform.md): 노드 배치, Keycloak·Argo CD·PostgreSQL
+3. [이력서·Ceph·접근 권한](docs/resume.md): `service-resume`, 저장·열람·콘텐츠 교체
+4. [Prometheus·Ceph 그래프](docs/monitoring.md): 수집 대상, 보관 정책, 검증
+5. [제출 검증 결과](docs/verification.md): 실행한 검사와 검증 범위
 
-이력서 웹사이트: **https://192.168.56.11:8443/** · 계정 `viewer`. 비밀번호는 `%LOCALAPPDATA%\InterviewLab\vagrant\.generated\web-access.json`의 `resume_viewer` 항목에서 확인한다. 이 주소는 현재 PC의 host-only 주소이며 인터넷에 공개되지 않았다. 인증서 신뢰 설정은 [웹 플랫폼 가이드](docs/platform.md)를 참고한다.
+설계 변경과 장애 대응은 [초기 구축 기록](docs/history/2026-12-bootstrap.md), [PG Ceph 이전](docs/postgres-ceph.md), [문서·스크립트 정리 기록](docs/history/2026-12-cleanup.md)에 남겼다. [AWS 아키텍처](docs/architecture.md)는 **2차 배포 전 설계**이며 현재 로컬 환경의 설치 결과·비용과 구분한다.
 
-```text
-opensourceconsulting_interview/
-├─ docs/
-│  ├─ vagrant.md              # 로컬 실행·검증·중단·AWS 전환
-│  ├─ platform.md             # HTTPS·Argo CD·Keycloak·PostgreSQL
-│  ├─ resume.md               # 이력서·Ceph·읽기 전용 보호·검증
-│  └─ architecture.md         # AWS 단계의 목표 구조
-├─ apps/resume/              # 공개 가능한 샘플 이력서 HTML
-├─ .local/resume-content/    # 비공개 실제 HTML·PDF (Git 제외)
-├─ gitops/vagrant/resume/     # Argo CD가 동기화하는 애플리케이션 설정
-├─ kubespray/group_vars/      # 로컬과 AWS에서 재사용할 설정
-└─ vagrant/
-   ├─ lab.ps1                # Windows 실행 진입점
-   ├─ lab.json               # VM 사양·IP·고정 버전
-   ├─ Vagrantfile
-   ├─ scripts/               # VM 초기 설정
-   ├─ payload/               # Bastion에서 실행할 Kubespray·접속 검증
-   └─ tests/                 # 설정 간 일관성 검사
-```
+## 현재 구성
 
-Windows PowerShell에서 아래 명령으로 사전 상태를 확인한다.
+| 항목 | 구성 |
+|---|---|
+| VM | Control Plane 1, Worker 2, Bastion 1 · 메모리 배정 합계 19GiB |
+| 클러스터 | Kubernetes·containerd·Cilium, Kubespray 설치 |
+| 진입점 | Worker 1 Cilium Gateway · HTTPS 8443, 경로별 HTTPRoute |
+| 인증 | Keycloak + PostgreSQL, 이력서 OAuth2 Proxy, Argo CD OIDC |
+| 저장소 | Ceph RBD: PG 4Gi, 이력서 1Gi, Prometheus 1Gi |
+| 배포 | `codex/vagrant-lab` 브랜치의 `gitops/vagrant/resume`을 Argo CD가 동기화 |
+| 관측 | 기존 Ceph exporter + 단일 Prometheus + Ceph Dashboard |
+
+현재 접속 주소는 **[이력서 웹사이트](https://192.168.56.11:8443/)**다. VirtualBox host-only 주소로 현재 PC에서 접근하며 인터넷 공개 주소는 아니다. [서비스별 주소·계정·로컬 CA](docs/platform.md#접속과-계정)를 확인한다.
+
+PG·Ceph·진입점은 단일 구성이다. Ceph의 복제본 1과 커널 인증키 호환 경고를 그대로 표시한다. 데이터 이중화·자동 인증서 갱신·정기 외부 백업은 구성하지 않았다.
+
+## 실행 진입점
+
+Windows PowerShell에서 저장소의 `vagrant/lab.ps1`을 실행한다. 기본 명령은 `help`다.
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File '\\wsl.localhost\Ubuntu\home\yjkim\work\opensourceconsulting_interview\vagrant\lab.ps1' check
+# 현재 PC의 WSL 체크아웃. 다른 PC에서는 이 경로만 변경한다.
+$lab = '\\wsl.localhost\Ubuntu\home\yjkim\work\opensourceconsulting_interview\vagrant\lab.ps1'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab help
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab verify -Stage all
 ```
 
-Vagrant와 VirtualBox 설치 후 `deploy` 명령으로 VM 생성 → Kubernetes 설치 → HTTP 접속 검증을 순서대로 실행한다. 이어서 `storage`로 Rook-Ceph를, `platform`으로 Ceph PVC를 사용하는 PostgreSQL·Keycloak·Argo CD와 HTTPS를, `resume`으로 Dashboard·Prometheus·이력서 로그인과 GitOps 배포를 구성한다. 기존 local PV의 PG 데이터 이전은 `pg-ceph`를 사용한다. 이미 설치한 환경은 `up`으로 켜고 `halt`로 정상 종료한다. 자세한 준비 조건과 단계별 실행 범위는 실행 가이드에 있다.
+새 설치는 `check → validate → up → cluster → smoke → storage → platform → resume → monitoring` 순서다. 이미 설치한 환경은 `status`와 `verify`로 확인한다. 상세 명령과 실패 시 확인 방법은 [실행 절차](docs/vagrant.md)를 따른다.
+
+## 저장소 구성
+
+```text
+apps/resume/                 공개 샘플 HTML
+.local/resume-content/       비공개 실제 HTML·PDF, Git 제외
+kubespray/group_vars/        Kubernetes·Cilium 공통 설정
+gitops/vagrant/resume/       Argo CD 애플리케이션 선언
+docs/                       설치·구조·검증 문서
+vagrant/lab.ps1              Windows CLI
+vagrant/lab.json             VM 사양·IP·Kubespray 버전
+vagrant/payload/verify-lab.py 단계별 상태·기능 검증
+vagrant/payload/platform/    PG·Keycloak·Argo CD·TLS
+vagrant/payload/resume/      storage.py / install.py / monitoring.py
+vagrant/tests/              설정·검증기 회귀 검사
+```
+
+실제 이력서와 비밀번호·키·SQL 백업은 공개 저장소에 포함하지 않는다. 새 체크아웃은 샘플 이력서를 사용하며 비공개 파일을 준비한 환경에서만 실제 이력서를 게시한다.
