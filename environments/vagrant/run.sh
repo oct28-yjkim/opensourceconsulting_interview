@@ -71,7 +71,25 @@ access() {
   echo 'Access details: .local/vagrant/access/web-access.json (passwords are not printed)'
 }
 case "$action" in
-  up) stage; vg validate; vg up --provider=virtualbox --no-parallel ;;
+  up)
+    stage; vg validate
+    provision_pending="$runtime/.provision-pending"
+    if [[ -n "${windows_home:-}" ]]; then
+      for node in cp1 worker1 worker2 bastion; do
+        [[ -f "$runtime/.vagrant/machines/$node/virtualbox/id" ]] || touch "$provision_pending"
+      done
+    fi
+    if [[ -f "$provision_pending" ]]; then
+      # 중간에 실패해도 표식을 남겨 다음 up에서 초기 준비를 재개한다.
+      vg up --provider=virtualbox --no-parallel --provision
+    else
+      vg up --provider=virtualbox --no-parallel
+    fi
+    if [[ -n "${windows_home:-}" ]]; then
+      python3 environments/vagrant/cpu-online.py "$runtime"
+    fi
+    rm -f -- "$provision_pending" ;;
+
   status) assert_runtime; vg status ;;
   ssh) assert_runtime; if (( $# )); then vg ssh "$@"; else vg ssh bastion; fi ;;
   halt) assert_runtime; vg halt ;;

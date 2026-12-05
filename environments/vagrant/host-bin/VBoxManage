@@ -1,3 +1,10 @@
 #!/usr/bin/env bash
-# WSL에 Linux VirtualBox가 있어도 Windows의 기존 VM을 제어한다.
-exec "${VBOX_WINDOWS_DIR:-/mnt/c/Program Files/Oracle/VirtualBox}/VBoxManage.exe" "$@"
+# Windows VirtualBox를 제어한다. 조회 결과의 경로는 Linux Vagrant가 읽도록 정규화한다.
+set -euo pipefail
+vbox="${VBOX_WINDOWS_DIR:-/mnt/c/Program Files/Oracle/VirtualBox}/VBoxManage.exe"
+case "${1:-}" in
+  showvminfo|showmediuminfo|list)
+    # File.basename/dirname이 Windows 역슬래시를 구분자로 인식하지 못하는 문제를 보완한다.
+    "$vbox" "$@" | sed -E 's@\\+@/@g' ;;
+  *) exec "$vbox" "$@" ;;
+esac

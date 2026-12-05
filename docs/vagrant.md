@@ -28,6 +28,7 @@ sudo apt-get install -y git curl unzip python3-venv
 1. 공통 bootstrap과 Vagrant 설정을 실행 폴더에 복사합니다.
 2. 기존 `.vagrant` VM 식별자·SSH 키·디스크를 재사용합니다. 새 환경에서만 VM을 만듭니다.
 3. 노드 시간·SSH·패키지를 준비하고, Bastion에 Kubespray와 Python 환경을 설치합니다.
+4. WSL에서는 1 vCPU로 부팅한 뒤 나머지 CPU를 연결해 `lab.json`의 개수를 맞춥니다. 게스트 시간원은 `acpi_pm`을 사용합니다. 이 PC의 VirtualBox/Hyper-V 다중 CPU 부팅 멈춤을 피하기 위한 처리이며, 재시작도 `up`으로 실행합니다. 호스트 설정은 변경하지 않습니다.
 
 완료 기준: `cp1`, `worker1`, `worker2`, `bastion`이 모두 `running`. 이 단계에서는 Kubernetes와 앱을 설치하지 않습니다.
 
