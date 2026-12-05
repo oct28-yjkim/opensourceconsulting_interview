@@ -236,6 +236,8 @@ def main():
     data=credentials()
     identity(data)
     storage()
+    from monitoring import install as install_monitoring
+    install_monitoring()
     seed_content()
     application()
     export_access(data)

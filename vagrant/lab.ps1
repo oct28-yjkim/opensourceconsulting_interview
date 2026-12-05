@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('check','stage','validate','up','cluster','smoke','deploy','platform','resume','resume-publish','status','ssh','halt','destroy')]
+    [ValidateSet('check','stage','validate','up','cluster','smoke','deploy','platform','resume','resume-publish','monitoring','status','ssh','halt','destroy')]
     [string]$Action = 'check',
     [string]$Machine = 'bastion',
     [string]$RuntimePath = (Join-Path $env:LOCALAPPDATA 'InterviewLab\vagrant')
@@ -177,6 +177,11 @@ switch ($Action) {
     'smoke' { Assert-Runtime; Test-Gateway }
     'platform' { Assert-Provider; Stage-Lab; Install-Platform }
     'resume' { Assert-Provider; Stage-Lab; Install-Resume }
+    'monitoring' {
+        Assert-Provider; Stage-Lab
+        Invoke-Vagrant @('provision','bastion')
+        Invoke-Vagrant @('ssh','bastion','-c','/opt/interview/.venv/bin/python /opt/interview/resume/monitoring.py')
+    }
     'resume-publish' {
         Assert-Provider; Stage-Lab
         Invoke-Vagrant @('provision','bastion')

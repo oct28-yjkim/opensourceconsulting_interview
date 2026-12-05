@@ -10,7 +10,7 @@
 |---|---|---:|---:|---|
 | cp1 | 192.168.56.10 | 2 | 3 GiB | Control Plane·etcd |
 | worker1 | 192.168.56.11 | 2 | 8 GiB | Cilium Gateway·Argo CD·Ceph |
-| worker2 | 192.168.56.12 | 2 | 6 GiB | Keycloak·PostgreSQL·이력서·RBD controller |
+| worker2 | 192.168.56.12 | 2 | 6 GiB | Keycloak·PostgreSQL·이력서·RBD controller·Prometheus |
 | bastion | 192.168.56.5 | 2 | 2 GiB | Ansible·Kubespray·kubectl 실행 |
 
 합계는 4대·19 GiB이며 별도 LB VM은 만들지 않는다. 32GB PC에서 Windows와 도구에 남길 메모리를 고려한 시작 배정이다. CPU는 시분할되며 모든 VM의 vCPU 합계가 호스트 코어 수와 일치할 필요는 없다. 실제 설치·Pod 실행 시 메모리와 CPU 사용량을 확인한다.
@@ -92,6 +92,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab resume
 | `smoke` | 테스트 Pod·Service·Gateway·HTTPRoute 배포 후 내부/Windows HTTP 확인 |
 | `platform` | NTP 확인 → PostgreSQL 전용 디스크 준비 → Argo CD·Keycloak·HTTPS 설치 → SSO 검증·접속 정보 내보내기 |
 | `resume` | Rook·CSI·Ceph·Dashboard → PVC 최초 복사 → Keycloak 이력서 로그인 → Argo CD Application → 전체 검증 |
+| `monitoring` | 최소 Prometheus 설치·기존 Ceph 지표 수집·Dashboard 그래프 API 검증 |
 | `resume-publish` | 기존 이력서를 백업하고 비공개 HTML·PDF를 Ceph에 게시·검증하는 명시적 관리자 작업 |
 | `deploy` | validate → up → cluster → smoke 순서로 실행 |
 | `status` | Vagrant VM 상태 확인 |

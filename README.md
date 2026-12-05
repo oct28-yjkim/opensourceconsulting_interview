@@ -5,6 +5,7 @@
 - [1차 Vagrant 실행 가이드](docs/vagrant.md)
 - [Argo CD·Keycloak 웹 접속과 운영](docs/platform.md)
 - [이력서·PDF·Rook-Ceph·검증 결과](docs/resume.md)
+- [최소 Prometheus·Ceph 그래프](docs/monitoring.md)
 - [2차 AWS 아키텍처 기준안](docs/architecture.md)
 - [공통 Kubespray 설정](kubespray/group_vars/k8s_cluster.yml)
 

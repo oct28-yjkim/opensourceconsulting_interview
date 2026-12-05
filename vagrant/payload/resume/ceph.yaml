@@ -12,6 +12,7 @@ spec:
   dashboard: {enabled: true, ssl: false, port: 7000, urlPrefix: /ceph-dashboard}
   crashCollector: {disable: true}
   logCollector: {enabled: false}
+  # No Prometheus Operator/ServiceMonitor CRDs: standalone Prometheus scrapes the existing Services.
   monitoring: {enabled: false}
   placement:
     all:

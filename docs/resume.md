@@ -28,7 +28,7 @@ flowchart TB
     HOST["Windows PC · 32 GiB<br/>Vagrant + VirtualBox"]
     HOST --> CP["cp1 · .10<br/>2 vCPU / 3 GiB<br/>API server · etcd"]
     HOST --> W1["worker1 · .11<br/>2 vCPU / 8 GiB<br/>Cilium Gateway · Argo CD<br/>Rook · Ceph MON/MGR/OSD"]
-    HOST --> W2["worker2 · .12<br/>2 vCPU / 6 GiB<br/>Keycloak · PostgreSQL<br/>OAuth2 Proxy · Nginx · RBD controller"]
+    HOST --> W2["worker2 · .12<br/>2 vCPU / 6 GiB<br/>Keycloak · PostgreSQL<br/>OAuth2 Proxy · Nginx · RBD controller<br/>Prometheus"]
     HOST --> B["bastion · .5<br/>2 vCPU / 2 GiB<br/>Kubespray · kubectl · 설치 스크립트"]
     W1 --> D1["전용 20 GiB VDI<br/>Ceph BlueStore · 단일 OSD"]
     W2 --> D2["전용 5 GiB VDI<br/>ext4 · PostgreSQL local PV 4 GiB"]
@@ -55,6 +55,7 @@ flowchart LR
     A -. OIDC .-> K
     A -->|"GitOps 동기화"| N
     G -->|"/ceph-dashboard"| D["Ceph Dashboard<br/>자체 관리자 로그인"]
+    D --> PR["Prometheus · Worker 2<br/>기존 Ceph 지표 수집"]
     REPO["GitHub<br/>codex/vagrant-lab"] --> A
 ```
 
@@ -129,11 +130,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab resume-publish
 | Ceph 배치 | MON 1, MGR 1, OSD 1 · Worker 1 |
 | 이력서 저장소 | 20 GiB OSD에서 1 GiB PVC 할당 · replica 1 |
 
-CephFS·RGW·Prometheus·Grafana는 설치하지 않았다.
+CephFS·RGW·Grafana·Alertmanager는 설치하지 않았다. Ceph 그래프용 Prometheus 단일 인스턴스를 추가했다.
 
-**Dashboard의 Prometheus 그래프는 현재 사용할 수 없다.** `PROMETHEUS_API_HOST`가 빈 값이라 지표 화면에서 `Invalid URL '/api/v1/query_range': No schema supplied` 또는 `Could not reach Prometheus API`가 나타날 수 있다. 이는 저장소 경로의 오류와 구분해야 한다. 실제 CephCluster `Ready`, PVC `Bound`, 파일 SHA256 검증으로 데이터 경로를 확인했다. 그래프를 사용하려면 Prometheus를 배포·수집 설정하고 Dashboard에 `http://<service>:9090` 형식의 API 주소를 연결해야 한다. 현재 검증한 Dashboard 범위는 페이지 응답과 관리자 로그인이며 지표 그래프는 포함하지 않는다. [Ceph Dashboard Prometheus 연동](https://docs.ceph.com/en/tentacle/mgr/dashboard/)
+Dashboard의 `PROMETHEUS_API_HOST`를 내부 Prometheus Service로 연결했다. 과거 빈 API 주소 때문에 발생한 `Invalid URL '/api/v1/query_range': No schema supplied` 오류는 이 연결로 해결한다. Prometheus는 15초마다 기존 Ceph 지표를 수집하며 Worker 2에 메모리 상한 384MiB와 별도 RBD PVC 1Gi로 배치한다. [설치·검증 및 보관 정책](monitoring.md)을 참고한다.
 
- 파일 하나를 제공하는 데는 RBD ext4 볼륨으로 충분하다. 파일이 작아도 Ceph와 CSI의 상시 실행 비용은 존재한다. 이 구성은 최소 실습용이며 Ceph 권장 운영용 HA 구성이 아니다.
+파일 하나를 제공하는 데는 RBD ext4 볼륨으로 충분하다. 파일이 작아도 Ceph와 CSI의 상시 실행 비용은 존재한다. 이 구성은 최소 실습용이며 Ceph 권장 운영용 HA 구성이 아니다.
 
 현재 CephCluster는 `Ready`, PVC는 `Bound`이고 health는 `HEALTH_WARN`이다. 실제 경고를 숨기거나 비활성화하지 않았다.
 

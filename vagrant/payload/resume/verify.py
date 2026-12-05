@@ -169,6 +169,9 @@ def main():
         monitoring=json.load(response)
     if not monitoring['value']:
         print('INFO Prometheus is not configured; dashboard metric charts are unavailable.',flush=True)
+    else:
+        from monitoring import verify as verify_monitoring
+        verify_monitoring()
 
 
 if __name__=='__main__':
