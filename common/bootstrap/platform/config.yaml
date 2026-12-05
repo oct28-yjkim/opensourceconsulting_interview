@@ -1,0 +1,5 @@
+# Argo CD bootstrap의 고정 버전과 공통 로그인 설정. 주소는 환경 values에서 생성한다.
+argocd_version: v3.6.4
+argocd_manifest_sha256: e26d1a14dac27b38af2929a6936954da00f00d4b9721acae37d2fd1c59b2f88d
+realm: interview
+repository: https://github.com/oct28-yjkim/opensourceconsulting_interview.git

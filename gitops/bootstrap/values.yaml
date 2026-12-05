@@ -1,8 +1,7 @@
 repository: https://github.com/oct28-yjkim/opensourceconsulting_interview.git
-revision: codex/vagrant-lab
-baseURL: https://192.168.56.11:8443
-edgeIP: 192.168.56.11
-gatewayPort: 8443
-# 설치 전 검사한 전용 디스크만 bootstrap이 전달한다.
+revision: main
+environment: ""
+# bootstrap이 검사한 디스크 경로만 전달한다. 주소는 환경 values.yaml에서 읽는다.
 cephDisk: ""
-resumePath: gitops/vagrant/resume
+rookVersion: v1.21.3
+csiVersion: 1.1.0

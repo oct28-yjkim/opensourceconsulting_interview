@@ -1,0 +1,24 @@
+# SSH 없이 공통값과 환경 override가 실제 Ansible 규칙대로 합쳐지는지 검사한다.
+- name: Check effective inventory values locally
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  tasks:
+    - name: Add a synthetic node to the same group as real nodes
+      ansible.builtin.add_host:
+        name: configuration-check
+        groups: kube_node
+        ansible_connection: local
+
+- name: Check Gateway settings and AWS-only capabilities
+  hosts: configuration-check
+  connection: local
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - kube_network_plugin == 'cilium'
+          - cilium_extra_values.gatewayAPI.hostNetwork.enabled
+          - cilium_extra_values.gatewayAPI.hostNetwork.nodes.matchLabels['lab.interview/edge'] == 'true'
+          - (cilium_extra_values.envoy is defined) == (lab_environment == 'aws')
+          - lab_environment != 'aws' or 'NET_BIND_SERVICE' in cilium_extra_values.envoy.securityContext.capabilities.envoy

@@ -1,0 +1,102 @@
+# 역할: Bastion·노드 관리 환경 설정
+# 실행: aws-runtime.sh의 Ansible, WSL에서 실행
+# 입출력·영향: bootstrap inventory·키 → 패키지·SSH 신뢰·kubeconfig·RBD 모듈 준비
+---
+- import_playbook: lvm-guard.yml
+
+- name: Prepare the AWS management host
+  hosts: bastion
+  become: true
+  tasks:
+    - name: Install runtime packages
+      ansible.builtin.apt:
+        name: [python3-venv, python3-pip, curl, ca-certificates, rsync, jq]
+        state: present
+        update_cache: true
+        lock_timeout: 180
+    - name: Create private and runtime directories
+      ansible.builtin.file:
+        path: '{{ item }}'
+        state: directory
+        owner: ubuntu
+        group: ubuntu
+        mode: '0700'
+      loop:
+        - /opt/interview
+        - /home/ubuntu/.kube
+        - /home/ubuntu/.local/bin
+        - /home/ubuntu/.local/share/interview-lab/web
+        - /home/ubuntu/.local/share/interview-lab/web/resume
+        - /home/ubuntu/.local/share/interview-lab/web/migration
+    - name: Install the dedicated cluster SSH identity
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/../../../.local/aws/interview-aws'
+        dest: /home/ubuntu/.ssh/interview-lab
+        owner: ubuntu
+        group: ubuntu
+        mode: '0600'
+      no_log: true
+    - name: Install previously observed node host keys
+      ansible.builtin.copy:
+        src: '{{ playbook_dir }}/../../../.local/aws/known_hosts'
+        dest: /home/ubuntu/.ssh/known_hosts
+        owner: ubuntu
+        group: ubuntu
+        mode: '0600'
+
+- name: Trust node identities on the management host
+  hosts: k8s_cluster
+  become: true
+  tasks:
+    - name: Read each node public SSH host key over its authenticated connection
+      ansible.builtin.slurp:
+        src: /etc/ssh/ssh_host_ed25519_key.pub
+      register: node_host_key
+    - name: Install the node public identity for strict Bastion SSH connections
+      ansible.builtin.known_hosts:
+        path: /home/ubuntu/.ssh/known_hosts
+        name: '{{ ip }}'
+        key: '{{ ip }} {{ node_host_key.content | b64decode | trim }}'
+        state: present
+      delegate_to: bastion
+      throttle: 1
+
+- name: Prepare certificate state and the Ceph kernel module
+  hosts: worker1:worker2
+  become: true
+  tasks:
+    - name: Load the kernel RBD module
+      ansible.builtin.command: modprobe rbd
+      changed_when: false
+    - name: Load RBD on subsequent boots
+      ansible.builtin.copy:
+        content: "rbd\n"
+        dest: /etc/modules-load.d/interview-rbd.conf
+        mode: '0644'
+    - name: Prepare persistent ACME state on the gateway node
+      ansible.builtin.file:
+        path: /var/lib/interview-acme
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+      when: inventory_hostname == 'worker1'
+
+- name: Transfer the private administrator kubeconfig to the management host
+  hosts: cp1
+  become: true
+  tasks:
+    - name: Read the local administrator configuration
+      ansible.builtin.slurp:
+        src: /etc/kubernetes/admin.conf
+      register: admin_configuration
+      no_log: true
+    - name: Save the configuration on the management host
+      ansible.builtin.copy:
+        content: '{{ admin_configuration.content | b64decode }}'
+        dest: /home/ubuntu/.kube/config
+        owner: ubuntu
+        group: ubuntu
+        mode: '0600'
+      delegate_to: bastion
+      no_log: true

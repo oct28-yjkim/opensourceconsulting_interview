@@ -1,0 +1,8 @@
+# AWS의 80/443 hostNetwork listener에 필요한 Envoy 권한만 추가한다.
+interview_cilium_override:
+  envoy:
+    enabled: true
+    securityContext:
+      capabilities:
+        keepCapNetBindService: true
+        envoy: [NET_ADMIN, SYS_ADMIN, NET_BIND_SERVICE]

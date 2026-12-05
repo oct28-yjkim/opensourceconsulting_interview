@@ -1,11 +1,11 @@
-baseURL: https://192.168.56.11:8443
-edgeIP: 192.168.56.11
-gatewayPort: 8443
+baseURL: ""
+edgeIP: ""
+gatewayPort: 0
 cephDisk: ""
 realm: interview
 keycloakImage: quay.io/keycloak/keycloak:26.8.2
 postgresImage: docker.io/library/postgres:17.12-bookworm
-publicManagement: true
+publicManagement: false
 adminBaseURL: ""
 adminFrontendURL: ""
 cephAES256K: false

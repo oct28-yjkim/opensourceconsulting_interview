@@ -1,0 +1,76 @@
+# 역할: VM·네트워크·전용 디스크 정의
+# 실행: lab up이 호출하는 WSL/Linux Vagrant
+# 입출력·영향: lab.json → VirtualBox VM 4대와 provisioning
+# lab.json의 각 항목을 VM 한 대로 만든다. scripts/lab.sh이 Windows 실행 폴더와 SSH 키를 준비한다.
+require "json"
+require "ipaddr"
+require "fileutils"
+
+lab = JSON.parse(File.read(File.join(__dir__, "lab.json")))
+nodes = lab.fetch("nodes")
+raise "Duplicate node IP" unless nodes.values.map { |n| n.fetch("ip") }.uniq.length == nodes.length
+nodes.each_value { |n| raise "Expected host-only /24 address" unless IPAddr.new("192.168.56.0/24").include?(n.fetch("ip")) }
+key_file = File.join(__dir__, ".generated", "id_ed25519")
+
+Vagrant.configure("2") do |config|
+  config.vm.box = lab.fetch("box")
+  config.vm.box_version = lab.fetch("box_version")
+  config.vm.box_architecture = "amd64"
+  config.vm.box_check_update = false
+  config.vm.boot_timeout = 600
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+  config.ssh.insert_key = true
+
+  # Bastion은 마지막에 생성한다. Kubespray가 접속할 다른 VM이 먼저 필요하다.
+  nodes.each do |name, node|
+    config.vm.define name, primary: name == "bastion" do |vm|
+      vm.vm.hostname = name
+      # WSL은 Windows localhost NAT에 접속할 수 없다. 기존 VM은 host-only IP로 접속한다.
+      # Windows 파일의 0777 모드 때문에 OpenSSH가 거부하지 않도록 키 사본은 Linux 0600으로 둔다.
+      if ENV["INTERVIEW_SSH_KEY_DIR"]
+        existing_key = File.join(__dir__, ".vagrant", "machines", name, "virtualbox", "private_key")
+        vm.ssh.host = ENV.fetch("INTERVIEW_WSL_HOST")
+        if File.file?(existing_key)
+          private_dir = ENV.fetch("INTERVIEW_SSH_KEY_DIR")
+          FileUtils.mkdir_p(private_dir, mode: 0700)
+          private_copy = File.join(private_dir, name)
+          FileUtils.cp(existing_key, private_copy)
+          File.chmod(0600, private_copy)
+          vm.ssh.private_key_path = private_copy
+          vm.ssh.host = node.fetch("ip")
+          vm.ssh.port = 22
+        end
+      end
+
+      vm.vm.network "private_network", ip: node.fetch("ip")
+      vm.vm.network "forwarded_port", guest: 22, host: 2222, host_ip: ENV.fetch("INTERVIEW_WSL_HOST", "127.0.0.1"), auto_correct: true, id: "ssh"
+      vm.vm.provider "virtualbox" do |vb|
+        vb.name = "#{lab.fetch('name')}-#{name}"
+        vb.memory = node.fetch("memory_mb")
+        vb.cpus = node.fetch("cpus")
+        vb.gui = false
+        vb.customize ["modifyvm", :id, "--ioapic", "on"]
+      end
+
+      if node.key?("data_disk_gb")
+        # OS 디스크와 별도의 데이터 디스크. 기존 worker2 디스크는 PG 복구용으로 보존한다.
+        vm.vm.disk :disk, name: "#{name}-#{node.fetch('data_disk_name')}", size: "#{node.fetch('data_disk_gb')}GB"
+      end
+
+      # HTTPS 진입점은 worker1이다. 이 포워딩도 Windows localhost에만 연다.
+      if name == "worker1"
+        vm.vm.network "forwarded_port", guest: 8443, host: lab.fetch("host_https_port"), host_ip: "127.0.0.1", auto_correct: false, id: "https"
+      end
+
+      vm.vm.provision "file", source: "#{key_file}.pub", destination: "/tmp/interview-lab.pub"
+      vm.vm.provision "shell", path: "scripts/common.sh"
+      vm.vm.provision "shell", path: "payload/time-sync.sh"
+      if name == "bastion"
+        vm.vm.provision "file", source: key_file, destination: "/tmp/interview-lab-private-key"
+        vm.vm.provision "payload", type: "file", source: "payload/", destination: "/tmp/interview-payload"
+        vm.vm.provision "refresh-payload", type: "shell", path: "scripts/refresh-payload.sh"
+        vm.vm.provision "bastion-tools", type: "shell", path: "scripts/bastion.sh"
+      end
+    end
+  end
+end

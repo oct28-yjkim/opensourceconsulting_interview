@@ -1,3 +1,5 @@
+{{- $env := required "environment values.yaml is required" .Values.environment -}}
+{{- if not (has $env (list "aws" "vagrant")) }}{{ fail "unknown environment" }}{{ end }}
 # 부모가 자식의 Synced·Healthy·Sync 성공을 확인해야 다음 wave로 넘어간다.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -13,14 +15,14 @@ spec:
   sources:
     - repoURL: https://charts.rook.io/release
       chart: rook-ceph
-      targetRevision: v1.21.3
+      targetRevision: {{ .Values.rookVersion }}
       helm:
         releaseName: rook-ceph
         skipTests: true
         valueFiles: [$values/gitops/platform/rook-values.yaml]
     - repoURL: https://ceph.github.io/ceph-csi-operator
       chart: ceph-csi-drivers
-      targetRevision: 1.1.0
+      targetRevision: {{ .Values.csiVersion }}
       helm:
         releaseName: ceph-csi-drivers
         valueFiles: [$values/gitops/platform/csi-values.yaml]
@@ -29,13 +31,8 @@ spec:
       path: gitops/platform
       helm:
         releaseName: interview-platform
-{{- with .Values.platformValuesFile }}
-        valueFiles: [{{ . | quote }}]
-{{- end }}
+        valueFiles: [{{ printf "$values/environments/%s/values.yaml" $env | quote }}]
         valuesObject:
-          baseURL: {{ .Values.baseURL | quote }}
-          edgeIP: {{ .Values.edgeIP | quote }}
-          gatewayPort: {{ .Values.gatewayPort }}
           cephDisk: {{ required "검사한 cephDisk 경로가 필요합니다" .Values.cephDisk | quote }}
     - repoURL: {{ .Values.repository }}
       targetRevision: {{ .Values.revision }}
@@ -62,7 +59,10 @@ spec:
   source:
     repoURL: {{ .Values.repository }}
     targetRevision: {{ .Values.revision }}
-    path: {{ .Values.resumePath }}
+    path: gitops/resume
+    helm:
+      releaseName: interview-resume
+      valueFiles: [{{ printf "../../environments/%s/values.yaml" $env | quote }}]
   destination: {server: https://kubernetes.default.svc, namespace: resume}
   syncPolicy:
     automated: {prune: true, selfHeal: true}

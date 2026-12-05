@@ -1,0 +1,9 @@
+# 이 환경의 주소·노출·TLS 차이. 세 GitOps 차트와 bootstrap이 함께 읽는다.
+environment: vagrant
+baseURL: https://192.168.56.11:8443
+edgeIP: 192.168.56.11
+gatewayPort: 8443
+publicManagement: true
+cephAES256K: false
+acme:
+  enabled: false

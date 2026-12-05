@@ -98,7 +98,7 @@ spec:
             - /scripts/renew.py
             env:
             - name: PUBLIC_IP
-              value: {{ .Values.acme.publicIP }}
+              value: {{ (urlParse .Values.baseURL).hostname }}
             - name: ACME_STAGING
               value: 'false'
             - name: TARGET_SECRET
