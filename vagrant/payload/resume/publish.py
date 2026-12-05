@@ -1,3 +1,6 @@
+# 역할: 개인 이력서 명시적 교체
+# 실행: lab publish → Bastion
+# 입출력·영향: resume/content → 기존 파일 백업·쓰기 Pod/Job·PVC 교체·해시 확인
 """HTML과 PDF를 하나의 임시 Job으로 Ceph에 복사한다. 웹 서버는 계속 읽기 전용이다."""
 import argparse
 import hashlib

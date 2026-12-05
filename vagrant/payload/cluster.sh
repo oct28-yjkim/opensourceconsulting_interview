@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: Kubernetes 설치 후 서비스 bootstrap 연결
+# 실행: lab cluster → Bastion /opt/interview
+# 입출력·영향: inventory·group_vars → Kubespray 적용·kubeconfig 설치·platform/install.py 호출
 set -euo pipefail
 cd /opt/interview
 export ANSIBLE_CONFIG=/opt/interview/kubespray/ansible.cfg

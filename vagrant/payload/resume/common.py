@@ -1,3 +1,6 @@
+# 역할: 게시 도구의 공통 함수
+# 실행: resume/publish.py가 import
+# 입출력·영향: platform 모듈 → kubectl·대기 함수 제공; 독립 실행 명령이 아님
 import importlib.util
 import pathlib
 import json

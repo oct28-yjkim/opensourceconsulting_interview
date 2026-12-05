@@ -1,3 +1,6 @@
+# 역할: VM 사양을 Ansible inventory로 변환
+# 실행: setup-kubespray.sh 및 cluster.sh가 Bastion에서 호출
+# 입출력·영향: lab.json → inventory/hosts.json; Bastion은 K8s 노드에서 제외
 """Generate a Kubespray inventory from the same VM definitions as Vagrant."""
 import json
 import pathlib

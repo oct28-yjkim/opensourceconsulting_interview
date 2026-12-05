@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: VM 기본 패키지와 접속 준비
+# 실행: Vagrant가 각 VM에서 root로 호출
+# 입출력·영향: 복사된 SSH 공개키 → 패키지·authorized_keys 변경
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get -o DPkg::Lock::Timeout=120 update

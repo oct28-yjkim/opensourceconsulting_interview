@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: 로그인·TLS 오류 예방을 위한 시간 동기화
+# 실행: platform/install.py가 Bastion과 각 노드에서 sudo로 호출
+# 입출력·영향: NTP 서버 설정 → 시간 서비스 재시작·동기화 확인
 set -euo pipefail
 # Ubuntu 24.04 Vagrant guests need synchronized clocks for TLS and OIDC tokens.
 install -d -m 755 /etc/systemd/timesyncd.conf.d

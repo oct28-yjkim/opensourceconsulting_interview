@@ -1,3 +1,6 @@
+# 역할: Secret·TLS·Argo CD·상위 앱 bootstrap
+# 실행: lab cluster 마지막 또는 lab bootstrap → Bastion
+# 입출력·영향: lab.json·config.yaml·기존 state → 디스크 검사·인증 준비·GitOps 시작
 """Kubespray 이후 비밀정보·Argo CD·상위 Application만 준비한다. 서비스 설치는 Argo CD가 수행한다."""
 import base64
 import datetime as dt

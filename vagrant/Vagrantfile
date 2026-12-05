@@ -1,3 +1,6 @@
+# 역할: VM·네트워크·전용 디스크 정의
+# 실행: lab up이 호출하는 Windows Vagrant
+# 입출력·영향: lab.json → VirtualBox VM 4대와 provisioning
 # lab.json의 각 항목을 VM 한 대로 만든다. lab.ps1이 Windows 실행 폴더와 SSH 키를 준비한다.
 require "json"
 require "ipaddr"

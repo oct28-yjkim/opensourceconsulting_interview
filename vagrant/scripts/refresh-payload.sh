@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: 관리하는 실행 코드 복사와 구형 코드 정리
+# 실행: Vagrant의 refresh-payload provisioner
+# 입출력·영향: 소스 파일 목록 → /opt/interview 갱신; 비공개 데이터 보존
 set -euo pipefail
 # Refresh owned code only; preserve Kubespray, the venv, credentials and VM state.
 test -d /tmp/interview-payload

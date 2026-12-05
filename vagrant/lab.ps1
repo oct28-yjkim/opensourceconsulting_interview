@@ -1,3 +1,6 @@
+# 역할: Windows 실행 창구
+# 실행: Windows PowerShell의 lab 함수
+# 입출력·영향: lab.json·소스 → VM 생성/설치/게시/조회/종료; 명령에 따라 영향이 다름
 [CmdletBinding()]
 param(
     [ValidateSet('help','up','cluster','bootstrap','publish','sync','check','status','ssh','halt')]

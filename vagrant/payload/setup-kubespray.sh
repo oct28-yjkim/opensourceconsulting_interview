@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: 고정 버전 Kubespray와 Python 준비
+# 실행: bastion.sh가 Bastion의 vagrant 사용자로 호출
+# 입출력·영향: lab.json의 tag·commit → 저장소·venv·inventory 생성; 클러스터 설치 전 단계
 set -euo pipefail
 cd /opt/interview
 read -r TAG COMMIT < <(python3 -c 'import json; v=json.load(open("lab.json"));print(v["kubespray_tag"],v["kubespray_commit"])')

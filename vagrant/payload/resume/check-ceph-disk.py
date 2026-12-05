@@ -1,3 +1,6 @@
+# 역할: Ceph 대상 디스크 검증
+# 실행: platform/install.py가 worker1에서 sudo Python으로 호출
+# 입출력·영향: 요청 용량·연결 디스크 → 안전한 디스크 경로 또는 실패; 포맷하지 않음
 """Select only the lab's dedicated raw disk; never wipe an existing disk."""
 import json
 import os
