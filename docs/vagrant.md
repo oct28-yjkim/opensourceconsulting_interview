@@ -53,7 +53,7 @@ WSL 기본 실행 폴더는 `C:\Users\사용자\AppData\Local\InterviewLab\vagra
 
 `bootstrap`은 전용 Ceph 디스크와 기존 PostgreSQL PVC를 확인하고, 비밀번호·로컬 CA·TLS Secret·Argo CD를 준비합니다. 이어 `lab` Application을 만들면 Argo CD가 **platform → resume**을 자동 배포합니다. 세 앱이 정상화된 뒤 로그인·권한·모니터링을 검사합니다.
 
-`trust-ca`는 생성한 공개 CA 인증서를 Windows 현재 사용자 인증서 저장소에 등록합니다. 개인키는 등록하지 않습니다.
+`trust-ca`는 생성한 공개 CA 인증서를 Windows 현재 사용자 인증서 저장소에 등록합니다. 개인키는 등록하지 않습니다. Windows가 보안 경고를 표시하면 인증서 이름 `Interview Vagrant Local CA`를 확인하고 승인합니다.
 
 | 화면 | 기본 주소 |
 |---|---|
