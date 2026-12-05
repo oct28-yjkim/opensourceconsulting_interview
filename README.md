@@ -2,6 +2,8 @@
 
 Keycloak으로 로그인한 사용자가 이력서 HTML과 PDF를 열람하는 서비스입니다. `main`의 공통 설정으로 Vagrant와 AWS 환경을 구성합니다.
 
+[구축 설명서 PDF · 4쪽](docs/k8s-resume-vagrant-aws.pdf)
+
 ## 구성
 
 | 역할 | 구성 요소 |

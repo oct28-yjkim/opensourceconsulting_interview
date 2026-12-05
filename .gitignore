@@ -15,6 +15,7 @@ __pycache__/
 *.tfvars.json
 !*.tfvars.example
 *.pdf
+!/docs/k8s-resume-vagrant-aws.pdf
 *.sql
 *.key
 *.pem
