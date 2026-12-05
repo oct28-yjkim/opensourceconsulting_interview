@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd /home/yjkim/work/opensourceconsulting_interview-aws
+python3 - <<'PY'
+import base64,json,pathlib,re,subprocess
+root=pathlib.Path('.')
+node=json.loads((root/'.local/terraform-output.json').read_text())['lab']['value']['nodes']['worker2']
+status=subprocess.check_output(['aws','ec2','describe-instance-status','--instance-ids',node['instance_id'],'--include-all-instances','--output','json'],text=True)
+entry=json.loads(status)['InstanceStatuses'][0]
+print(json.dumps({'state':entry['InstanceState']['Name'],'instanceCheck':entry['InstanceStatus']['Status'],
+                  'systemCheck':entry['SystemStatus']['Status']}))
+result=json.loads(subprocess.check_output(['aws','ec2','get-console-output','--instance-id',node['instance_id'],'--latest','--output','json'],text=True))
+output=result.get('Output','')
+try: output=base64.b64decode(output,validate=True).decode(errors='replace')
+except ValueError: pass
+(root/'.local/worker2-console.log').write_text(output)
+output=re.sub(r'\x1b(?:\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])','',output)
+print('Console timestamp: '+str(result.get('Timestamp')))
+print('\n'.join(line for line in output.splitlines() if line.strip())[-1800:])
+PY

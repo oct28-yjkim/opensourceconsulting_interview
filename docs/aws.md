@@ -35,6 +35,7 @@ OS gp3 20GiB × 4, Ceph raw gp3 20GiB × 1로 총 EBS 100GiB다. Ceph 볼륨 ID�
 ## 접속과 계정
 
 AWS 계정은 새 비밀번호를 사용한다. 웹 열람은 `viewer`, Argo CD SSO는 `operator`, Keycloak 관리자는 `lab-admin`이다. 비밀번호는 Bastion의 `/home/ubuntu/.local/share/interview-lab/web/web-access.json`에 0600으로 보관하고 공개 Git이나 로그에 출력하지 않는다. viewer는 Argo CD 관리 권한이 없다.
+이번 작업 PC에는 `.local/aws-access/web-access.json`으로 내려받았으며 해당 폴더는 현재 Windows 사용자만 접근하도록 제한했다. `scripts/aws-export-access.ps1`로 갱신할 수 있다.
 
 WSL의 AWS 체크아웃에서 다음 명령을 실행한다.
 
@@ -75,6 +76,8 @@ bash scripts/aws-lab.sh verify --deep
 ```
 
 `aws/recover-cni.yml`은 API 초기화 뒤 CNI 설치 전에 중단된 초기 설치만 복구하는 제한된 도구다. API가 정상이고 Cilium이 없는 경우만 허용한다. 일반 설치나 정상 클러스터 재적용에는 사용하지 않는다.
+
+노드 유지보수는 PC의 AWS 인증 환경에서 `scripts/aws-maintenance.sh worker2`처럼 실행한다. 네트워크가 살아 있을 때 먼저 Pod를 종료하고 RBD 파일시스템 마운트 해제를 확인한 다음 EC2 API로 재부팅한다. 단일 저장소 실습 환경의 중단을 전제로 `drain --disable-eviction`을 사용하므로 운영용 HA 절차로 그대로 재사용하지 않는다. OS가 돌아와도 CSI 리더 선출·볼륨 연결 재시도·인증 서비스 시작까지 수 분이 더 걸릴 수 있다. 실패하면 상태를 확인하고 필요한 경우 해당 노드를 `kubectl uncordon`한다. [AWS 재부팅 권장 방식](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-reboot.html)
 
 ## HTTPS 갱신
 

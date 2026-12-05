@@ -61,6 +61,8 @@ def range_query(token,expression,start=None,end=None):
 
 def verify(token=None):
     token=login() if token is None else token
+    cluster=json.loads(p.kubectl('-n','rook-ceph','get','cephcluster','rook-ceph','-o','json',capture=True))
+    assert cluster['spec']['dashboard'].get('prometheusEndpoint')==PROMETHEUS_URL, 'Set the Rook-managed dashboard endpoint'
     assert api('/api/settings/prometheus_api_host',token)['value']==PROMETHEUS_URL
     pending=[]
     deadline=time.monotonic()+180
@@ -103,8 +105,25 @@ def install():
     p.kubectl('-n','rook-ceph','rollout','status','deployment/interview-prometheus','--timeout=300s')
     p.kubectl('-n','rook-ceph','exec','deployment/interview-prometheus','--',
               '/bin/promtool','check','config','/etc/prometheus/prometheus.yml')
-    token=login()
-    api('/api/settings/prometheus_api_host',token,'PUT',{'value':PROMETHEUS_URL})
+    # Rook owns this setting and resets direct Dashboard API changes on reconcile.
+    p.kubectl('-n','rook-ceph','patch','cephcluster','rook-ceph','--type=merge','--patch-file=/dev/stdin',
+        data=json.dumps({'spec':{'dashboard':{'prometheusEndpoint':PROMETHEUS_URL,
+                                            'prometheusEndpointSSLVerify':True}}}))
+    deadline=time.monotonic()+180
+    while True:
+        try:
+            # Rook may invalidate Dashboard sessions while reconciling settings.
+            token=login()
+            if api('/api/settings/prometheus_api_host',token)['value']==PROMETHEUS_URL:
+                break
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (401,502,503):
+                raise
+        except urllib.error.URLError:
+            pass
+        if time.monotonic()>=deadline:
+            raise RuntimeError('Rook did not apply the declared Prometheus endpoint')
+        time.sleep(5)
     print('Ceph Dashboard connected to the internal Prometheus Service.',flush=True)
     verify(token)
 

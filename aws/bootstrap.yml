@@ -1,4 +1,6 @@
 ---
+- import_playbook: lvm-guard.yml
+
 - name: Prepare the AWS management host
   hosts: bastion
   become: true

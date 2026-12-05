@@ -2,6 +2,16 @@
 
 Windows의 Vagrant·VirtualBox VM 4대에 Kubespray로 Kubernetes를 구성했다. Cilium Gateway가 HTTPS를 처리하고, Keycloak 로그인 후 Ceph에 저장한 이력서를 제공한다. Argo CD는 이력서 애플리케이션을 GitOps로 배포한다.
 
+## AWS 실행 환경
+
+`codex/aws-kubespray` 브랜치는 동일한 구조를 서울 리전 EC2 4대에 배포한다. EKS 대신 Kubespray로 Kubernetes를 직접 관리하며 공인 HTTPS, Ceph RBD, 새 로그인 계정과 인증서 자동 갱신을 구성했다.
+
+- [AWS 이력서 웹사이트](https://52.79.136.74/) · [Argo CD](https://52.79.136.74/argocd/)
+- [AWS 운영·접속·비용·종료 절차](docs/aws.md)
+- [AWS 실제 검증 기록](docs/aws-verification.md)
+
+아래 문서는 보존한 **로컬 Vagrant 환경**의 기준이다. AWS의 주소·계정·상태·비용은 위 문서와 구분한다.
+
 ## 읽는 순서
 
 1. [설치·점검·종료 절차](docs/vagrant.md): 단계별 명령, 선행 조건, 정상 기준

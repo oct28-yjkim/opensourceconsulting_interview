@@ -9,10 +9,16 @@ sys.path.insert(0,str(pathlib.Path(__file__).resolve().parent.parent/'resume'))
 from common import p, wait_json
 parser=argparse.ArgumentParser()
 parser.add_argument('--previous',required=True)
+parser.add_argument('--current',required=True)
 args=parser.parse_args()
 assert re.fullmatch(r'[a-f0-9]{40}',args.previous)
+assert re.fullmatch(r'[a-f0-9]{40}',args.current)
 assert p.LAB.get('environment')=='aws'
-app=json.loads(p.kubectl('-n','argocd','get','application','resume','-o','json',capture=True))
+p.kubectl('-n','argocd','annotate','application','resume','argocd.argoproj.io/refresh=hard','--overwrite')
+app=wait_json(['-n','argocd','get','application','resume'],lambda obj:
+    obj.get('status',{}).get('sync',{}).get('revision')==args.current and
+    obj['status']['sync'].get('status')=='Synced' and obj['status'].get('health',{}).get('status')=='Healthy',
+    'new AWS Git commit',600)
 branch=p.CONFIG['git_revision']
 assert app['spec']['source']['targetRevision']==branch=='codex/aws-kubespray'
 current=app['status']['sync']['revision']

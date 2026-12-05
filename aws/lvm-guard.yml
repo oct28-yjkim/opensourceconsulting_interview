@@ -1,0 +1,26 @@
+---
+- name: Exclude network RBD devices from host LVM scans
+  hosts: worker1:worker2
+  become: true
+  tasks:
+    - name: Ensure LVM tooling is present
+      ansible.builtin.apt:
+        name: lvm2
+        state: present
+        lock_timeout: 180
+    - name: Keep network RBD devices out of LVM shutdown scans
+      ansible.builtin.copy:
+        dest: /etc/lvm/lvmlocal.conf
+        mode: '0644'
+        content: |
+          # Kubernetes CSI owns RBD devices; host LVM manages only local disks.
+          devices {
+            global_filter = [ "r|^/dev/rbd|", "a|.*|" ]
+          }
+    - name: Validate the effective LVM device filter
+      ansible.builtin.command: lvmconfig --type full devices/global_filter
+      changed_when: false
+      register: effective_filter
+    - name: Require RBD exclusion
+      ansible.builtin.assert:
+        that: "'r|^/dev/rbd|' in effective_filter.stdout"

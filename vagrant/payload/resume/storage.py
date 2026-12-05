@@ -70,8 +70,11 @@ def storage():
     objects = list(yaml.safe_load_all(text))
     if p.LAB.get('public_management') is False:
         objects = [o for o in objects if o['kind'] != 'HTTPRoute']
+    cluster=next(o for o in objects if o['kind']=='CephCluster')
+    cluster['spec']['dashboard'].update({
+        'prometheusEndpoint':'http://interview-prometheus.rook-ceph.svc.cluster.local:9090',
+        'prometheusEndpointSSLVerify':True})
     if p.LAB.get('environment') == 'aws':
-        cluster=next(o for o in objects if o['kind']=='CephCluster')
         cluster['spec']['security']['cephx']['csi']['keyType']='aes256k'
     p.apply(objects)
     wait_json(['-n','rook-ceph','get','cephcluster','rook-ceph'],

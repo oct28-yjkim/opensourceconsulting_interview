@@ -10,6 +10,8 @@ import yaml
 os.umask(0o077)
 ROOT=pathlib.Path('/home/yjkim/work/opensourceconsulting_interview-aws')
 SOURCE=pathlib.Path('/mnt/c/Users/se4of/Documents/ChatGPT/Interview')
+shutil.copy2(SOURCE/'README.md',ROOT/'README.md')
+(ROOT/'README.md').chmod(0o644)
 changed=['vagrant/payload/platform/install.py','vagrant/payload/platform/verify.py',
          'vagrant/payload/resume/common.py','vagrant/payload/resume/storage.py',
          'vagrant/payload/resume/check-ceph-disk.py','vagrant/payload/resume/install.py',
