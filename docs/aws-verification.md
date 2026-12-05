@@ -24,6 +24,7 @@
 | 워커 재부팅 | worker1·worker2 각각 새 boot ID 확인, 같은 PVC 유지, 전체 상태 검사 통과 |
 | 최종 인프라 | Terraform plan 변경 없음, 실행 EC2 4대, 암호화 EBS 5개·100GiB 확인 |
 | 최종 기능 재검사 | 모니터링 수정 후 전체 deep 검사, private 관리자 PKCE, PG heap/index 무결성, 외부 TLS·관리 포트 검사 모두 통과 |
+| Argo 계정 전환 | 실제 브라우저의 viewer 세션으로 빈 목록 재현, operator 목록에 resume 포함 확인, Argo 로그아웃 이후 Keycloak 로그인 폼 재표시 확인 |
 
 인증서의 외부 serial은 `05EC35359FD4368029110286C3454452688F`에서 `05F372DB62E80CBA31A47DF6B3BA841CF202`로 변경됐다. 후자의 만료는 2026-12-12 03:32:12 KST이며 갱신 CronJob은 6시간마다 만료 조건을 확인한다. 검증은 1회 수동 갱신과 외부 반영을 확인한 것으로, 여러 날의 자동 갱신 관찰을 대신하지 않는다.
 

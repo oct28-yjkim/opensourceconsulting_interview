@@ -37,6 +37,8 @@ OS gp3 20GiB × 4, Ceph raw gp3 20GiB × 1로 총 EBS 100GiB다. Ceph 볼륨 ID�
 AWS 계정은 새 비밀번호를 사용한다. 웹 열람은 `viewer`, Argo CD SSO는 `operator`, Keycloak 관리자는 `lab-admin`이다. 비밀번호는 Bastion의 `/home/ubuntu/.local/share/interview-lab/web/web-access.json`에 0600으로 보관하고 공개 Git이나 로그에 출력하지 않는다. viewer는 Argo CD 관리 권한이 없다.
 이번 작업 PC에는 `.local/aws-access/web-access.json`으로 내려받았으며 해당 폴더는 현재 Windows 사용자만 접근하도록 제한했다. `scripts/aws-export-access.ps1`로 갱신할 수 있다.
 
+Argo CD에서 앱이 비어 보이면 **User Info**에서 실제 사용자와 그룹을 확인한다. 이력서를 `viewer`로 본 뒤 SSO로 들어가면 같은 Keycloak 세션이 재사용될 수 있다. `viewer`/`resume-viewers`에는 앱 조회 권한이 없으며, 관리자는 **Log out → LOG IN VIA KEYCLOAK → operator** 순서로 전환한다. Argo CD 로그아웃은 Keycloak SSO도 종료하도록 연결했으며 이후 로그인 폼이 다시 나타나는 것을 검증한다. 현재 Argo CD가 관리하는 Application은 `resume` 1개다. Keycloak·Ceph·Prometheus 기반 구성은 설치 코드가 관리한다.
+
 WSL의 AWS 체크아웃에서 다음 명령을 실행한다.
 
 ```bash

@@ -121,6 +121,12 @@ def main():
     assert expected_names == visible_names, f'operator app list mismatch: expected {sorted(expected_names)}, got {sorted(visible_names)}'
     print('PASS Argo CD -> Keycloak operator login -> OIDC callback -> visible applications: '
           + ', '.join(sorted(visible_names)), flush=True)
+    with browser.open(install.BASE + '/argocd/auth/logout', timeout=30) as response:
+        response.read()
+        assert response.url.startswith(install.BASE + '/argocd'), 'Logout did not return to Argo CD'
+    with browser.open(login_url, timeout=30) as response:
+        assert 'kc-form-login' in response.read().decode(), 'Keycloak SSO remained active after Argo CD logout'
+    print('PASS Argo CD logout ends Keycloak SSO and permits account switching', flush=True)
 
 
 if __name__ == '__main__':

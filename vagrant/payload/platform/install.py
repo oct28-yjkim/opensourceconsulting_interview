@@ -207,6 +207,8 @@ def install_argocd(credentials):
             oidc = {'name': 'Keycloak', 'issuer': f'{BASE}/auth/realms/{REALM}',
                     'clientID': 'argocd', 'clientSecret': '$oidc.keycloak.clientSecret',
                     'requestedScopes': ['openid', 'profile', 'email', 'groups'],
+                    'logoutURL': f'{BASE}/auth/realms/{REALM}/protocol/openid-connect/logout'
+                                 '?id_token_hint={{token}}&post_logout_redirect_uri={{logoutRedirectURL}}',
                     'rootCA': (STATE / 'ca.crt').read_text()}
             obj['data'] = {'url': BASE + '/argocd', 'oidc.config': yaml.safe_dump(oidc),
                            'admin.enabled': 'true', 'users.anonymous.enabled': 'false'}
@@ -302,6 +304,7 @@ def configure_keycloak(credentials):
               'directAccessGrantsEnabled': False, 'implicitFlowEnabled': False,
               'serviceAccountsEnabled': False, 'secret': credentials['oidc_client_secret'],
               'redirectUris': [BASE + '/argocd/auth/callback'], 'webOrigins': [BASE],
+              'attributes': {'post.logout.redirect.uris': BASE + '/argocd'},
               'defaultClientScopes': ['web-origins', 'acr', 'roles', 'profile', 'email'],
               'protocolMappers': [{'name': 'groups', 'protocol': 'openid-connect',
                  'protocolMapper': 'oidc-group-membership-mapper',
