@@ -2,7 +2,11 @@
 
 대상은 `codex/aws-kubespray` 브랜치다. Windows 안의 **WSL Ubuntu x86_64**에서 실행한다. EC2는 ARM64지만 PC 도구 설치 스크립트는 amd64용이다. 아래 1~7단계는 새 환경 기준이며, 이미 설치된 환경은 마지막의 ‘기존 환경’을 따른다.
 
+**직접 실행**은 사용자가 입력할 명령이고, **자동 진행**은 그 명령 내부에서 호출되는 작업이다. 한 단계가 성공한 뒤 다음 직접 단계로 넘어간다. 자동 진행에 적힌 내부 스크립트를 다시 실행하지 않는다.
+
 ## 1. 실행 위치와 AWS 인증 확인
+
+**직접 준비:** WSL·PC 도구·소스·AWS 인증을 준비한다. 아래 조회 명령이나 인증 전달 도구가 EC2 설치를 시작하지는 않는다.
 
 현재 PC의 실행 위치는 다음과 같다.
 
@@ -38,53 +42,81 @@ $credentialFile = "$env:USERPROFILE\Documents\ChatGPT\Interview\.local\aws-crede
 
 ## 2. 사전 검사와 도구 준비
 
+**직접 실행 2-1 — WSL에서 사전 조회**
+
 ```bash
 bash scripts/aws-preflight.sh
+```
+
+**자동 진행:** 계정·vCPU quota·최신 조건에 맞는 AMI·인스턴스 제공 여부·단가를 조회하고 `.local/aws-preflight/`에 저장한다. **완료 확인:** 출력된 quota가 필요한 8vCPU 이상인지 직접 확인한다.
+
+**직접 실행 2-2 — 도구 준비**
+
+```bash
 bash scripts/aws-prepare.sh
 export PATH="$PWD/.tools/bin:$PATH"
+```
+
+**자동 진행:** 내부에서 `setup-wsl.sh`를 호출해 고정 버전 도구·Python 환경을 설치한 뒤 SSH 키 준비 → Terraform init·fmt·validate를 수행한다. **완료 기준:** validate 성공. 실패하면 `.local/setup.log`와 `.local/terraform-init.log`를 확인한다.
+
+**직접 실행 2-3 — 이미지 검사**
+
+```bash
 .venv/bin/python scripts/aws-images.py
 ```
 
-| 실행 파일 | 하는 일 | 완료 기준 |
-|---|---|---|
-| `aws-preflight.sh` | 계정·vCPU quota·AMI·인스턴스 제공 여부·단가 조회 | `.local/aws-preflight/` 생성, quota가 필요한 8vCPU 이상인지 확인 |
-| `aws-prepare.sh` → `setup-wsl.sh` | 고정 버전 도구·Python 환경·SSH 키·Terraform 초기화 | Terraform validate 성공 |
-| `aws-images.py` | 컨테이너 이미지의 ARM64 지원과 일부 다운로드 해시 검사 | `.local/image-preflight/images.json` 생성 |
+**자동 진행:** 컨테이너 이미지의 ARM64 지원과 일부 다운로드 해시를 검사한다. **완료 기준:** 모든 이미지 검사 성공 후 `.local/image-preflight/images.json` 생성. 다음 3단계는 직접 시작한다.
 
 이 단계는 EC2를 생성하지 않는다. 이미지 사전 검사가 빠지면 `aws-apply.sh`가 중단된다. preflight의 14일 견적에는 세금·트래픽·추가 백업이 빠져 있고 IPv4 단가는 코드의 가정값이므로 청구액 보장은 아니다.
 
 ## 3. 생성 계획 검토 후 적용
+
+**직접 실행 3-1 — 계획 생성 후 내용 검토**
 
 ```bash
 bash scripts/aws-plan.sh
 .tools/bin/terraform -chdir=infra show ../.local/aws.tfplan
 ```
 
-`aws-plan.sh`는 현재 관리자 공인 IP /32, AMI, SSH 공개키 등을 `infra/deployment.auto.tfvars.json`에 기록하고 새 설치 계획을 만든다. **기존 환경의 일반 변경에는 사용하지 않는다.** 생성만 허용하는 검사와 4대 EC2·20GiB 데이터 EBS 1개·EIP 2개 검사가 있기 때문이다.
+**자동 진행:** `aws-plan.sh`가 현재 관리자 공인 IP /32·AMI·SSH 공개키를 tfvars에 기록 → Terraform validate·plan → 계획의 생성 작업과 자원 수 검사를 수행한다. 새 환경의 생성 계획용이며 기존 환경 변경에 사용하지 않는다. 이 명령이 apply를 호출하지는 않는다.
 
-계획의 계정·서울 리전·관리자 IP·인스턴스 수·디스크를 확인한 다음 실행한다. 이 명령부터 유료 자원이 생성된다.
+**직접 검토:** 계획의 계정·서울 리전·관리자 IP와 EC2 4대·전용 20GiB EBS 1개·EIP 2개를 확인한다. 입력값은 `infra/deployment.auto.tfvars.json`, 계획은 `.local/aws.tfplan`이다. 맞으면 다음 명령을 직접 실행한다.
+
+**직접 실행 3-2 — 검토한 계획 적용. 여기부터 유료 자원 생성**
 
 ```bash
 bash scripts/aws-apply.sh
 ```
 
-완료 기준: EC2 4대가 status OK이고 `.local/terraform-output.json`이 생성된다. 상태 파일 `infra/terraform.tfstate`와 `.local/interview-aws` 개인키를 보존한다. 다른 체크아웃에서 새 state로 같은 환경을 관리하지 않는다.
+**자동 진행:** 계획·이미지 검사 파일 존재 확인 → Terraform apply → `.local/terraform-output.json`과 instance ID 저장 → EC2 status OK 대기. Kubernetes 설치는 시작하지 않는다.
+
+**완료 기준:** EC2 4대가 status OK이고 Terraform 출력이 생성된다. 실패하면 `.local/terraform-apply.log`와 EC2 상태를 확인한다. state `infra/terraform.tfstate`와 `.local/interview-aws` 개인키를 보존하고 4단계로 넘어간다. 다른 체크아웃의 새 state로 같은 환경을 관리하지 않는다.
 
 ## 4. Kubernetes 설치와 주소 연결
+
+**직접 실행 4-1 — WSL에서 클러스터 설치**
 
 ```bash
 bash scripts/aws-cluster.sh
 ```
 
-`aws-render.py`가 Terraform 출력으로 `inventory/aws/hosts.yaml`, `.local/ssh_config`, `.local/aws-lab.json`을 생성한다. Kubespray는 WSL에서 Bastion을 경유해 cp1·worker1·worker2에 Kubernetes와 Cilium을 설치한다. 아직 Argo CD 서비스 설치 단계는 아니다.
+**자동 진행 — PC의 설치 도구가 수행**
 
-완료 기준: Ansible에서 unreachable·failed가 없고 아래 상태 조회에서 세 노드가 Ready다.
+1. `aws-render.py`가 Terraform 출력으로 inventory·SSH 접속 설정·실행값을 생성한다.
+2. Bastion의 cloud-init 완료를 기다리고 노드에 Ansible ping을 수행한다.
+3. WSL에서 Bastion을 경유해 Kubespray를 실행하고 Kubernetes·Cilium을 설치한다.
+
+생성 위치는 `inventory/aws/hosts.yaml`, `.local/ssh_config`, `.local/aws-lab.json`이다. 이 명령은 **Kubernetes 설치에서 종료**한다. 다음의 runtime 준비나 Argo CD bootstrap을 자동 호출하지 않는다.
+
+**완료 확인:** Ansible에서 unreachable·failed가 없고 아래 조회에서 세 노드가 Ready다. 실패하면 `.local/cluster-install.log`에서 처음 실패한 작업을 확인한다.
 
 ```bash
 ssh -F .local/ssh_config cp1 'sudo kubectl --kubeconfig=/etc/kubernetes/admin.conf get nodes'
 ```
 
-다음 파일의 주소를 `.local/terraform-output.json`의 **새 worker1 공인 IP** 및 사설 IP와 맞춘다. 현재 저장된 `52.79.136.74`는 기존 환경 값이며 재생성 시 보장되지 않는다.
+**직접 작업 4-2 — 새 주소를 Git에 반영**
+
+다음 파일의 주소를 `.local/terraform-output.json`의 **새 worker1 공인 IP** 및 사설 IP와 맞춘다. 주소 수정은 자동화되어 있지 않다. 현재 저장된 `52.79.136.74`는 기존 환경 값이며 재생성 시 보장되지 않는다.
 
 | 파일 | 확인할 값 |
 |---|---|
@@ -100,35 +132,64 @@ rg -n '52\.79\.136\.74|10\.42\.10\.' gitops/aws
 
 ## 5. Bastion 실행 환경 준비
 
+**직접 실행 — WSL. 4단계의 주소 수정·원격 Git 반영 후 진행**
+
 ```bash
 bash scripts/aws-runtime.sh
 ```
 
-`aws-stage.py`가 `.local/payload`를 만들고 `aws/bootstrap.yml`이 SSH 신뢰·kubeconfig·RBD 모듈·관리 도구를 준비한다. 소스는 Bastion `/opt/interview`에 복사한다. `bootstrap-user.sh`가 Python 환경과 kubectl을 준비하고 클러스터 상태를 점검한다. `cleanup-runtime.py`는 목록에 지정한 구형 설치 코드만 정리한다.
+**자동 진행 — 내부 호출 순서**
 
-완료 기준: Bastion의 클러스터 단계 검사가 PASS다. 이 단계는 아직 플랫폼 앱을 설치하지 않는다. `aws-management-prepare.sh`는 Bastion만 준비하는 보조 명령이며 이 전체 단계를 대체하지 않는다.
+| 자동 단계 | 실행 위치 | 수행하는 일 |
+|---|---|---|
+| 5-1 | WSL | `aws-stage.py`로 주소 일치 검사·`.local/payload` 조립, Python 문법 검사 |
+| 5-2 | Bastion·노드 | Ansible로 관리 패키지·SSH 신뢰·kubeconfig·RBD 모듈·ACME 디렉터리 준비 |
+| 5-3 | WSL → Bastion | 코드를 `/opt/interview`로 복사하고 목록에 지정한 구형 설치 파일만 정리 |
+| 5-4 | Bastion | `bootstrap-user.sh`로 Python 환경·kubectl 준비, kubeconfig 연결, 클러스터 단계 검사 |
+
+**완료 기준:** 클러스터 단계 검사 PASS. 실패하면 `.local/runtime-bootstrap.log` 또는 `.local/runtime-user.log`를 확인한다. 성공 후 6단계의 bootstrap을 직접 실행한다. 이름에 bootstrap이 들어가는 내부 준비 파일도 있지만, **이 명령은 플랫폼 앱을 설치하지 않는다.** `aws-management-prepare.sh`는 Bastion만 준비하는 보조 명령으로 이 전체 단계를 대체하지 않는다.
 
 ## 6. Argo CD와 서비스 자동 설치
+
+**직접 실행 — WSL에서 아래 한 명령**
 
 ```bash
 bash scripts/aws-lab.sh bootstrap
 ```
 
-`vagrant/payload/platform/install.py`가 EC2 EBS 볼륨 ID와 실제 디스크를 대조하고 시간 동기화를 확인한다. Secret·TLS·Argo CD·AppProject를 준비한 뒤 상위 `lab` 앱을 등록한다. TLS Secret이 없는 첫 설치에서는 `aws/certificates.py --bootstrap`으로 공인 IP 인증서를 발급한다. TCP 80의 ACME 검증이 가능해야 한다.
+**자동 진행 — 명령이 끝날 때까지 아래 순서를 수행**
 
-이후 Argo CD가 `platform → resume`을 설치한다. 완료 기준은 세 Application의 Synced·Healthy 및 Sync/Hook 성공, 마지막 전체 기능 검사의 PASS다. [wave와 준비 조건](architecture.md#gitops-설치-순서)을 참고한다. 새 PVC에는 공개 샘플 HTML만 넣고 기존 HTML·PDF는 보존한다.
+| 자동 단계 | 실행 주체 | 수행하는 일과 대기 조건 |
+|---|---|---|
+| 6-1 | Bastion의 bootstrap | EBS 볼륨 ID·실제 디스크 대조, 시간 동기화·노드 Ready·PG 저장소 확인 |
+| 6-2 | bootstrap·ACME Job | namespace·계정 state 준비. TLS Secret이 없는 첫 설치는 공인 IP 인증서 발급 후 유효성 확인 |
+| 6-3 | bootstrap | Secret 주입 → Argo CD 설치·Ready 대기 → AppProject·상위 lab 앱 등록 |
+| 6-4 | 클러스터의 Argo CD | platform의 Rook·CSI·Ceph·저장소·Gateway·PG·Keycloak·계정·Prometheus·Dashboard 검사 진행 |
+| 6-5 | Argo CD·bootstrap | platform 준비 후 resume의 PVC·샘플·웹 설치, 세 앱 완료 대기, 계정 파일 생성 |
+| 6-6 | AWS 실행 명령 | `verify-lab.py --stage all --deep`을 자동 호출해 상태·로그인·권한·그래프 검사 |
+
+최초 인증서 발급은 내부의 `aws/certificates.py --bootstrap`이 담당하며, TCP 80의 ACME 검증이 가능해야 한다. 이 내부 명령이나 `verify --deep`을 새 설치 순서에 별도 추가하지 않는다. 계정 파일은 Bastion에 생성되며 PC로 내려받거나 브라우저에서 로그인하는 것은 별도 작업이다.
+
+**완료 기준:** 세 Application의 Synced·Healthy, Sync/Hook 성공, 마지막 전체 기능 검사 PASS. [wave와 준비 조건](architecture.md#gitops-설치-순서)을 참고한다. 새 PVC에는 공개 샘플 HTML만 넣고 기존 HTML·PDF는 보존한다.
+
+**실패 시 확인:** 6-1~6-3은 bootstrap 오류, 6-4~6-5는 Argo CD의 실패 자원·Job, 6-6은 출력된 기능 검사 항목을 확인한다. 서비스 설치가 완료되고 검사만 실패했다면 원인 해결 후 `bash scripts/aws-lab.sh verify --deep`으로 검사만 다시 실행할 수 있다.
 
 인증서 발급이 실패했다면 80 포트·ACME Job 로그·TLS Secret 상태를 먼저 확인한다. 빈 Secret만 남은 경우 bootstrap 반복만으로 재발급되지 않을 수 있다. 갱신 CronJob이 있으면 `bash scripts/aws-lab.sh certificates`로 발급을 다시 수행한 뒤 bootstrap을 재실행한다.
 
 ## 7. 접속과 결과 확인
 
+**직접 실행 — PC의 WSL에서 외부 접근 검사**
+
 ```bash
 bash scripts/aws-lab.sh status
-bash scripts/aws-lab.sh verify --deep
 .venv/bin/python scripts/aws-external-check.py
 ```
 
-상태·로그인·권한·그래프와 외부 TLS·관리 경로 차단을 검사한다. `verify --deep`은 로그인 세션·로컬 port-forward와 임시 네트워크 검사 Job을 사용한다. 기존 서비스의 재설치·Pod 재시작은 수행하지 않는다. 외부 검사는 `.local/external-check.json`에 결과를 남긴다.
+**자동 진행:** status는 노드·Pod 상태를 출력하고, 외부 검사 도구는 PC에서 TLS·관리 경로·관리 포트 공개 여부를 확인해 `.local/external-check.json`에 저장한다. **완료 기준:** 외부 검사 PASS. 실패하면 공인 주소·보안그룹·인증서·공개 라우트를 확인한다.
+
+6단계에서 자동 실행된 deep 검사는 로그인 세션·로컬 port-forward와 임시 네트워크 검사 Job을 사용한다. 기존 서비스의 재설치·Pod 재시작은 수행하지 않는다.
+
+**직접 진행 — 브라우저 로그인과 화면 확인**
 
 기존 환경의 이력서는 `https://52.79.136.74/`, Argo CD는 같은 주소의 `/argocd/`다. 새 환경은 4단계의 IP를 사용한다. 비밀번호는 Bastion `/home/ubuntu/.local/share/interview-lab/web/web-access.json`에 보관한다. 이력서는 `viewer`, Argo CD SSO는 `operator`로 접속한다. viewer 세션이 재사용되면 로그아웃한 뒤 operator로 다시 로그인한다. Pod 로그는 platform 또는 resume 앱의 리소스 트리에서 **Pod → LOGS**로 연다.
 
@@ -165,6 +226,6 @@ GitOps YAML 변경은 `codex/aws-kubespray`에 반영한다. 기존 환경의 �
 
 ## 인증서·데이터 보존과 종료
 
-인증서는 worker1의 hostNetwork Job과 `acme-renewer` CronJob이 갱신한다. 실행 주기는 UTC `17 */6 * * *`이며 한국 시간 03:17·09:17·15:17·21:17이다. PC를 끄더라도 클러스터에서 계속 실행된다. `/var/lib/interview-acme`는 ACME state이며 별도 보존한다.
+**설치 후 자동 작업:** 인증서는 worker1의 hostNetwork Job과 `acme-renewer` CronJob이 갱신한다. 실행 주기는 UTC `17 */6 * * *`이며 한국 시간 03:17·09:17·15:17·21:17이다. PC를 끄더라도 클러스터에서 계속 실행된다. 최초 발급 이후 매번 PC에서 발급 명령을 입력하는 방식이 아니다. `/var/lib/interview-acme`는 ACME state이며 별도 보존한다.
 
 종료 전 Terraform state·SSH 키·Bastion 계정 state·Keycloak DB 백업·실제 이력서·ACME state를 보호해 보관한다. `ExpiresOn` 태그는 자동 종료 예약이 아니다. EC2를 중지해도 EBS·EIP 비용은 남는다. 삭제는 `terraform plan -destroy`로 대상을 검토하는 별도 작업이며, 데이터 EBS의 `prevent_destroy`가 전체 삭제를 막을 수 있다. 이 설치 절차에는 데이터 삭제 명령을 포함하지 않는다.
