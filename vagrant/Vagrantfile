@@ -47,8 +47,9 @@ Vagrant.configure("2") do |config|
       vm.vm.provision "shell", path: "payload/time-sync.sh"
       if name == "bastion"
         vm.vm.provision "file", source: key_file, destination: "/tmp/interview-lab-private-key"
-        vm.vm.provision "file", source: "payload/", destination: "/tmp/interview-payload"
-        vm.vm.provision "shell", path: "scripts/bastion.sh"
+        vm.vm.provision "payload", type: "file", source: "payload/", destination: "/tmp/interview-payload"
+        vm.vm.provision "refresh-payload", type: "shell", path: "scripts/refresh-payload.sh"
+        vm.vm.provision "bastion-tools", type: "shell", path: "scripts/bastion.sh"
       end
     end
   end

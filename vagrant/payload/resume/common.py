@@ -1,11 +1,35 @@
 import importlib.util
 import pathlib
+import json
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parent
 PAYLOAD = ROOT.parent
 spec = importlib.util.spec_from_file_location('platform_install', PAYLOAD / 'platform/install.py')
 p = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
+
+
+def verify_stage(stage, wait_seconds=60):
+    p.command([str(PAYLOAD / '.venv/bin/python'), str(PAYLOAD / 'verify-lab.py'),
+               '--stage', stage, '--wait', str(wait_seconds)])
+
+
+def ssh(node):
+    return ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+            '-o', 'ConnectTimeout=15', '-i', str(pathlib.Path.home() / '.ssh/interview-lab'),
+            'vagrant@' + p.LAB['nodes'][node]['ip']]
+
+
+def wait_json(args, predicate, description, seconds=900):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        value = json.loads(p.kubectl(*args, '-o', 'json', capture=True))
+        if predicate(value):
+            print('Ready: ' + description, flush=True)
+            return value
+        time.sleep(5)
+    raise RuntimeError('Timed out waiting for ' + description)
 
 
 def affinity(names):

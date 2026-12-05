@@ -163,15 +163,6 @@ def main():
         result=json.load(response)
         assert result.get('token') and result.get('username')=='admin'
     print('PASS Ceph RBD PVC and dashboard administrator login',flush=True)
-    request=urllib.request.Request(p.BASE+'/ceph-dashboard/api/settings/prometheus_api_host',
-        headers={'Authorization':'Bearer '+result['token'],'Accept':'application/vnd.ceph.api.v1.0+json'})
-    with browser().open(request,timeout=20) as response:
-        monitoring=json.load(response)
-    if not monitoring['value']:
-        print('INFO Prometheus is not configured; dashboard metric charts are unavailable.',flush=True)
-    else:
-        from monitoring import verify as verify_monitoring
-        verify_monitoring()
 
 
 if __name__=='__main__':

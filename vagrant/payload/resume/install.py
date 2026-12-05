@@ -1,40 +1,15 @@
-"""Install the local storage and identity prerequisites, then let Argo CD deploy."""
+"""Configure website identity/content and let Argo CD deploy the application."""
 import base64
-import argparse
 import hashlib
 import json
 import os
-import pathlib
 import secrets
-import subprocess
-import time
-import urllib.error
-import urllib.request
 
 import yaml
-from common import ROOT, PAYLOAD, p, affinity
+from common import ROOT, p, wait_json, verify_stage
 
-ROOK_VERSION = 'v1.21.3'
-ROOK_SHA = '5d586451f848870bfab5dcd8804ed59c0ceb61c5b2cffd14268127dd4b33eaab'
 BRANCH = 'codex/vagrant-lab'
 STATE = p.STATE / 'resume'
-
-
-def ssh(node):
-    return ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-            '-o', 'ConnectTimeout=15', '-i', str(pathlib.Path.home()/'.ssh/interview-lab'),
-            'vagrant@' + p.LAB['nodes'][node]['ip']]
-
-
-def wait_json(args, predicate, description, seconds=900):
-    deadline = time.monotonic() + seconds
-    while time.monotonic() < deadline:
-        value = json.loads(p.kubectl(*args, '-o', 'json', capture=True))
-        if predicate(value):
-            print('Ready: ' + description, flush=True)
-            return value
-        time.sleep(5)
-    raise RuntimeError('Timed out waiting for ' + description)
 
 
 def credentials():
@@ -50,64 +25,6 @@ def credentials():
             'cookie_secret': base64.urlsafe_b64encode(os.urandom(32)).decode()}
     p.private_write(target, json.dumps(data, indent=2)+'\n')
     return data
-
-
-def storage():
-    disk = p.command(ssh('worker1') + [f'sudo python3 - {p.LAB["nodes"]["worker1"]["data_disk_gb"]}'],
-                     (ROOT/'check-ceph-disk.py').read_text(), capture=True).strip()
-    assert disk.startswith('/dev/disk/by-id/ata-VBOX_HARDDISK_VB')
-    for node in ['worker1', 'worker2']:
-        p.command(ssh(node) + ['sudo modprobe rbd'])
-    helm = pathlib.Path.home()/'.local/bin/helm'
-    if not helm.exists():
-        binary = subprocess.check_output(ssh('cp1') + ['cat /usr/local/bin/helm'])
-        helm.write_bytes(binary)
-        helm.chmod(0o755)
-    chart = STATE/f'rook-ceph-{ROOK_VERSION}.tgz'
-    if not chart.exists():
-        with urllib.request.urlopen(f'https://charts.rook.io/release/rook-ceph-{ROOK_VERSION}.tgz', timeout=90) as response:
-            chart.write_bytes(response.read())
-    assert hashlib.sha256(chart.read_bytes()).hexdigest() == ROOK_SHA, 'Rook chart checksum mismatch'
-    rendered = p.command([str(helm), 'template', 'rook-ceph', str(chart), '-n', 'rook-ceph',
-                          '--include-crds', '--kube-version', '1.36.4', '-f', str(ROOT/'ceph-values.yaml')], capture=True)
-    objects = [o for o in yaml.safe_load_all(rendered) if o and
-               not o.get('metadata', {}).get('annotations', {}).get('helm.sh/hook')]
-    # The separate driver chart supplies both Driver CRs and their scoped RBAC.
-    csi_chart=STATE/'ceph-csi-drivers-1.1.0.tgz'
-    if not csi_chart.exists():
-        with urllib.request.urlopen('https://github.com/ceph/ceph-csi-operator/releases/download/v1.1.0/ceph-csi-drivers-1.1.0.tgz',timeout=90) as response:
-            csi_chart.write_bytes(response.read())
-    assert hashlib.sha256(csi_chart.read_bytes()).hexdigest()=='5fd7eabfd47a45139bad212c7aeb561e1f934973a2332540154b65035c4b7bd6'
-    csi_rendered=p.command([str(helm),'template','ceph-csi-drivers',str(csi_chart),'-n','rook-ceph',
-                           '-f',str(ROOT/'csi-values.yaml')],capture=True)
-    objects.extend(o for o in yaml.safe_load_all(csi_rendered) if o)
-    crds = [o for o in objects if o['kind'] == 'CustomResourceDefinition']
-    p.apply(crds)
-    for obj in crds:
-        p.kubectl('wait', 'crd/'+obj['metadata']['name'], '--for=condition=Established', '--timeout=120s')
-    output = []
-    for obj in objects:
-        if obj['kind'] == 'CustomResourceDefinition':
-            continue
-        if obj['kind'] == 'Driver':
-            if 'cephfs' in obj['metadata']['name'] or 'nfs' in obj['metadata']['name']:
-                continue
-            ds = obj.setdefault('spec', {})
-            ds.setdefault('controllerPlugin', {}).update({'replicas': 1, 'affinity': affinity(['worker2'])})
-            ds.setdefault('nodePlugin', {}).update({'affinity': affinity(['worker1','worker2'])})
-            for key, containers in [('nodePlugin', ['plugin','registrar','liveness']),
-                                    ('controllerPlugin', ['plugin','provisioner','attacher','resizer','snapshotter','liveness'])]:
-                ds[key]['resources'] = {c: {'requests': {'cpu': '10m', 'memory': '32Mi'},
-                    'limits': {'memory': '384Mi' if c == 'plugin' else '128Mi'}} for c in containers}
-        output.append(obj)
-    p.apply(output)
-    p.kubectl('-n', 'rook-ceph', 'rollout', 'status', 'deployment/rook-ceph-operator', '--timeout=600s')
-    text = (ROOT/'ceph.yaml').read_text().replace('__CEPH_DISK__', disk)
-    p.apply(list(yaml.safe_load_all(text)))
-    wait_json(['-n','rook-ceph','get','cephcluster','rook-ceph'],
-              lambda v: v.get('status',{}).get('phase')=='Ready', 'Ceph cluster', 1200)
-    wait_json(['-n','rook-ceph','get','cephblockpool','resume-pool'],
-              lambda v: v.get('status',{}).get('phase')=='Ready', 'resume RBD pool')
 
 
 def identity(data):
@@ -229,30 +146,17 @@ def export_access(data):
 
 
 def main():
-    p.kubectl('wait','node','--all','--for=condition=Ready','--timeout=300s')
-    p.apply([{'apiVersion':'v1','kind':'Namespace','metadata':{'name':name,'labels':{
+    verify_stage('storage')
+    verify_stage('platform')
+    p.apply({'apiVersion':'v1','kind':'Namespace','metadata':{'name':'resume','labels':{
         'lab.interview/web-exposed':'true','app.kubernetes.io/managed-by':'interview-lab',
-        'pod-security.kubernetes.io/enforce':'privileged' if name=='rook-ceph' else 'restricted'}}}
-        for name in ['rook-ceph','resume']])
+        'pod-security.kubernetes.io/enforce':'restricted'}}})
     data=credentials()
     identity(data)
-    storage()
-    from monitoring import install as install_monitoring
-    install_monitoring()
     seed_content()
     application()
     export_access(data)
 
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser()
-    parser.add_argument('--storage-only',action='store_true')
-    args=parser.parse_args()
-    if args.storage_only:
-        os.umask(0o077)
-        STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
-        p.apply({'apiVersion':'v1','kind':'Namespace','metadata':{'name':'rook-ceph','labels':{
-            'lab.interview/web-exposed':'true','pod-security.kubernetes.io/enforce':'privileged'}}})
-        storage()
-    else:
-        main()
+    main()

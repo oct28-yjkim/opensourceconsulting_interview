@@ -86,6 +86,9 @@ def verify(token=None):
 
 
 def install():
+    from common import verify_stage
+    verify_stage('storage')
+    verify_stage('platform')
     cluster=json.loads(p.kubectl('-n','rook-ceph','get','cephcluster','rook-ceph','-o','json',capture=True))
     assert cluster['status']['phase']=='Ready', 'Ceph must be Ready before monitoring installation'
     fsid=cluster['status']['ceph']['fsid']

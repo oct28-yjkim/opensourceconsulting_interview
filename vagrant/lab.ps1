@@ -1,8 +1,12 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('check','stage','validate','up','cluster','smoke','deploy','storage','platform','pg-ceph','resume','resume-publish','monitoring','status','ssh','halt','destroy')]
-    [string]$Action = 'check',
+    [ValidateSet('help','check','stage','sync','validate','up','cluster','smoke','deploy','storage','platform','pg-ceph','resume','resume-publish','monitoring','verify','status','ssh','halt','destroy')]
+    [string]$Action = 'help',
     [string]$Machine = 'bastion',
+    [ValidateSet('cluster','storage','platform','resume','monitoring','all')]
+    [string]$Stage = 'all',
+    [switch]$Deep,
+    [ValidateRange(0,1800)][int]$WaitSeconds = 0,
     [string]$RuntimePath = (Join-Path $env:LOCALAPPDATA 'InterviewLab\vagrant')
 )
 $ErrorActionPreference = 'Stop'
@@ -15,6 +19,10 @@ $marker = Join-Path $runtimeRoot '.interview-lab-root'
 $sourceConfig = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'lab.json') -Raw | ConvertFrom-Json
 $machineNames = @($sourceConfig.nodes.PSObject.Properties.Name)
 if ($machineNames -notcontains $Machine) { throw "Unknown or disabled machine: $Machine" }
+if ($Action -ne 'verify' -and ($PSBoundParameters.ContainsKey('Stage') -or
+    $PSBoundParameters.ContainsKey('Deep') -or $PSBoundParameters.ContainsKey('WaitSeconds'))) {
+    throw '-Stage, -Deep and -WaitSeconds are valid only with verify.'
+}
 
 function Find-Tool([string]$Name, [string[]]$Candidates) {
     $found = Get-Command $Name -ErrorAction SilentlyContinue
@@ -82,8 +90,11 @@ function Stage-Lab {
         }
     }
     # Remove only retired proxy payloads from this owned runtime.
-    foreach ($retired in @('payload\haproxy.cfg', 'scripts\load-balancer.sh')) {
-        $retiredPath = Join-Path $runtimeRoot $retired
+    foreach ($retired in @('payload\haproxy.cfg', 'scripts\load-balancer.sh', 'payload\platform\prepare-storage.py')) {
+        $retiredPath = [IO.Path]::GetFullPath((Join-Path $runtimeRoot $retired))
+        if (-not $retiredPath.StartsWith($runtimeRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Retired path escaped the owned runtime.'
+        }
         if (Test-Path -LiteralPath $retiredPath) { Remove-Item -LiteralPath $retiredPath }
     }
     $keyDirectory = Join-Path $runtimeRoot '.generated'
@@ -112,6 +123,79 @@ function Assert-Provider {
     if (-not $vagrantExe -or -not $vboxExe) { throw 'Install Windows Vagrant and VirtualBox first. Run lab.ps1 check for details.' }
 }
 
+function Test-Preflight {
+    Assert-Provider
+    foreach ($relative in @('vagrant\Vagrantfile','vagrant\payload\verify-lab.py',
+        'kubespray\group_vars\k8s_cluster.yml','gitops\vagrant\resume\resources.yaml','apps\resume\index.html')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot $relative))) { throw "Missing source: $relative" }
+    }
+    if ((@($machineNames | Sort-Object) -join ',') -ne 'bastion,cp1,worker1,worker2') { throw 'Expected four lab VMs.' }
+    $addresses = @($machineNames | ForEach-Object { $sourceConfig.nodes.$_.ip })
+    if (@($addresses | Select-Object -Unique).Count -ne 4) { throw 'Duplicate VM IP address.' }
+    foreach ($name in $machineNames) {
+        $node = $sourceConfig.nodes.$name
+        $address = $null
+        if (-not [Net.IPAddress]::TryParse($node.ip, [ref]$address) -or $node.ip -notmatch '^192\.168\.56\.') {
+            throw "Invalid host-only address for $name"
+        }
+        if ($node.memory_mb -lt 1024 -or $node.cpus -lt 1) { throw "Invalid VM sizing: $name" }
+    }
+    $memory = ($machineNames | ForEach-Object { $sourceConfig.nodes.$_.memory_mb } | Measure-Object -Sum).Sum
+    $physical = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
+    if ($memory / 1024 -gt $physical - 2) { throw 'VM allocation leaves less than 2 GiB for Windows.' }
+    $freeMemory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
+    if ($freeMemory -lt 2) { Write-Warning "Windows has $freeMemory GiB available; existing VMs are included in usage." }
+    $driveName = [IO.Path]::GetPathRoot($runtimeRoot).Substring(0,1)
+    $freeDisk = [math]::Round((Get-PSDrive -Name $driveName).Free / 1GB, 1)
+    $initialized = Test-Path -LiteralPath $marker
+    if ($initialized) { Assert-Runtime }
+    if ($freeDisk -lt 2) { throw 'Less than 2 GiB free on the runtime drive.' }
+    if ($freeDisk -lt 80) { Write-Warning "Runtime drive has $freeDisk GiB free; allow at least 80 GiB for a new lab." }
+    $ports = @([int]$sourceConfig.host_http_port, [int]$sourceConfig.host_https_port)
+    if ($ports[0] -eq $ports[1] -or @($ports | Where-Object { $_ -lt 1024 -or $_ -gt 65535 }).Count) {
+        throw 'Invalid or conflicting HTTP/HTTPS host ports.'
+    }
+    $vmIdPath = Join-Path $runtimeRoot '.vagrant\machines\worker1\virtualbox\id'
+    $workerId = if (Test-Path -LiteralPath $vmIdPath) { (Get-Content -LiteralPath $vmIdPath -Raw).Trim() } else { '' }
+    $workerProcessId = 0
+    if ($workerId) {
+        $vmInfo = @(& $vboxExe showvminfo $workerId --machinereadable)
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect the registered worker1 VM.' }
+        if ($vmInfo -contains 'VMState="running"') {
+            # Windows can hide an elevated VBoxHeadless command line. Its current
+            # VM log still identifies the process without broadening permissions.
+            $vmLog = @(& $vboxExe showvminfo $workerId --log 0)
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect the current worker1 VM log.' }
+            foreach ($line in ($vmLog | Select-Object -First 40)) {
+                if ($line -match 'Process ID: (\d+)') { $workerProcessId = [int]$Matches[1]; break }
+            }
+        }
+    }
+    $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
+    foreach ($port in $ports) {
+        if (@($listeners | Where-Object { $_.Port -eq $port }).Count) {
+            $connections = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction Stop)
+            foreach ($connection in $connections) {
+                $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $($connection.OwningProcess)"
+                $isLab = $workerId -and $owner -and $owner.Name -match '^(VirtualBoxVM|VBoxHeadless)\.exe$' -and
+                    (($owner.CommandLine -and $owner.CommandLine.Contains($workerId)) -or
+                     ($workerProcessId -gt 0 -and $workerProcessId -eq $connection.OwningProcess))
+                if (-not $isLab) { throw "Host port $port is occupied by another process (PID $($connection.OwningProcess))." }
+            }
+            Write-Host "PASS: port $port is owned by this lab's worker1."
+        }
+    }
+    & $vagrantExe --version
+    if ($LASTEXITCODE -ne 0) { throw 'Vagrant version check failed.' }
+    & $vboxExe --version
+    if ($LASTEXITCODE -ne 0) { throw 'VirtualBox version check failed.' }
+    Write-Host "PASS: source=$sourceRoot; VMs=$($machineNames.Count); allocation=$($memory / 1024) GiB; physical=$physical GiB; disk free=$freeDisk GiB"
+}
+
+function Sync-Payload {
+    Invoke-Vagrant @('provision','bastion','--provision-with','payload,refresh-payload')
+}
+
 function Install-Cluster {
     # Re-upload the current payload before every Kubespray run.
     Invoke-Vagrant @('provision','bastion')
@@ -127,13 +211,13 @@ function Test-Gateway {
 }
 
 function Install-Platform {
-    Invoke-Vagrant @('provision','bastion')
+    Sync-Payload
     Invoke-Vagrant @('ssh','bastion','-c','bash /opt/interview/platform.sh')
     Export-WebAccess
 }
 
 function Install-Resume {
-    Invoke-Vagrant @('provision','bastion')
+    Sync-Payload
     Invoke-Vagrant @('ssh','bastion','-c','bash /opt/interview/resume.sh')
     Export-WebAccess
 }
@@ -159,18 +243,21 @@ function Export-WebAccess {
 }
 
 switch ($Action) {
+    'help' {
+        Write-Host 'Install: check -> validate -> up -> cluster -> smoke -> storage -> platform -> resume -> monitoring'
+        Write-Host 'Inspect: status | verify [-Stage cluster|storage|platform|resume|monitoring|all] [-WaitSeconds 300]'
+        Write-Host 'Functional checks: verify -Stage all -Deep (logins, permission probes and a temporary Job)'
+        Write-Host 'Refresh code after git pull: sync (no package or Kubernetes installation)'
+        Write-Host 'Operate: ssh [-Machine NAME] | halt | resume-publish | monitoring'
+        Write-Host 'Advanced: stage | deploy (Kubernetes + HTTP smoke only) | pg-ceph (legacy migration)'
+        Write-Host 'Destructive: destroy (deletes VMs and Vagrant-managed disks; asks for confirmation)'
+        Write-Host 'See docs/vagrant.md for commands, expected results and troubleshooting.'
+    }
     'check' {
-        $memory = ($machineNames | ForEach-Object { $sourceConfig.nodes.$_.memory_mb } | Measure-Object -Sum).Sum
-        Write-Host "Source: $sourceRoot"
-        Write-Host "Runtime: $runtimeRoot"
-        Write-Host "VMs: $($machineNames -join ', '); total RAM: $($memory / 1024) GiB"
-        Write-Host "Vagrant: $(if ($vagrantExe) { $vagrantExe } else { 'NOT INSTALLED' })"
-        Write-Host "VirtualBox: $(if ($vboxExe) { $vboxExe } else { 'NOT INSTALLED' })"
-        if ($vagrantExe) { & $vagrantExe --version }
-        if ($vboxExe) { & $vboxExe --version }
-        Write-Host 'Keep at least 80 GiB free for boxes, VM disks and images. WSL2/Hyper-V coexistence can affect VM performance.'
+        Test-Preflight
     }
     'stage' { Stage-Lab }
+    'sync' { Assert-Provider; Assert-Runtime; Stage-Lab; Sync-Payload }
     'validate' { Stage-Lab; Invoke-Vagrant @('validate') }
     'up' { Assert-Provider; Stage-Lab; Invoke-Vagrant @('validate'); Invoke-Vagrant @('up','--provider=virtualbox','--no-parallel') }
     'cluster' { Assert-Provider; Stage-Lab; Install-Cluster }
@@ -178,23 +265,23 @@ switch ($Action) {
     'platform' { Assert-Provider; Stage-Lab; Install-Platform }
     'storage' {
         Assert-Provider; Stage-Lab
-        Invoke-Vagrant @('provision','bastion')
-        Invoke-Vagrant @('ssh','bastion','-c','/opt/interview/.venv/bin/python /opt/interview/resume/install.py --storage-only')
+        Sync-Payload
+        Invoke-Vagrant @('ssh','bastion','-c','/opt/interview/.venv/bin/python /opt/interview/resume/storage.py')
     }
     'pg-ceph' {
         Assert-Provider; Stage-Lab
-        Invoke-Vagrant @('provision','bastion')
+        Sync-Payload
         Invoke-Vagrant @('ssh','bastion','-c','/opt/interview/.venv/bin/python /opt/interview/platform/migrate-postgres-ceph.py')
     }
     'resume' { Assert-Provider; Stage-Lab; Install-Resume }
     'monitoring' {
         Assert-Provider; Stage-Lab
-        Invoke-Vagrant @('provision','bastion')
+        Sync-Payload
         Invoke-Vagrant @('ssh','bastion','-c','/opt/interview/.venv/bin/python /opt/interview/resume/monitoring.py')
     }
     'resume-publish' {
         Assert-Provider; Stage-Lab
-        Invoke-Vagrant @('provision','bastion')
+        Sync-Payload
         Invoke-Vagrant @('ssh','bastion','-c','/opt/interview/.venv/bin/python /opt/interview/resume/publish.py --replace')
     }
     'deploy' {
@@ -203,6 +290,12 @@ switch ($Action) {
         Install-Cluster; Test-Gateway
     }
     'status' { Assert-Runtime; Invoke-Vagrant @('status') }
+    'verify' {
+        Assert-Runtime
+        $verifyCommand = "/opt/interview/.venv/bin/python /opt/interview/verify-lab.py --stage $Stage --wait $WaitSeconds"
+        if ($Deep) { $verifyCommand += ' --deep' }
+        Invoke-Vagrant @('ssh','bastion','-c',$verifyCommand)
+    }
     'ssh' { Assert-Runtime; Invoke-Vagrant @('ssh',$Machine) }
     'halt' { Assert-Runtime; Invoke-Vagrant @('halt') }
     'destroy' {

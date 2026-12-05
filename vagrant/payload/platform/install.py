@@ -291,6 +291,7 @@ def configure_keycloak(credentials):
 
 
 def main():
+    command([str(PAYLOAD / '.venv/bin/python'), str(PAYLOAD / 'verify-lab.py'), '--stage', 'storage', '--wait', '60'])
     assert_postgres_storage()
     credentials = ensure_state()
     ensure_certificates()
