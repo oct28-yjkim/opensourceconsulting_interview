@@ -17,6 +17,9 @@ args=['certbot','certonly','--non-interactive','--agree-tos','--register-unsafel
       '--keep-until-expiring']
 if staging:
     args.append('--staging')
+if os.environ.get('ACME_FORCE_RENEWAL') == 'true':
+    args.remove('--keep-until-expiring')
+    args.append('--force-renewal')
 subprocess.run(args,check=True)
 live=pathlib.Path('/state/live')/name
 data={'tls.crt':base64.b64encode((live/'fullchain.pem').read_bytes()).decode(),

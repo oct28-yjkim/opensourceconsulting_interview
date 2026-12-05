@@ -1,0 +1,98 @@
+# AWS EC2 / Kubespray 운영
+
+2026-12-05 서울 리전에 구성한 면접·제출용 환경이다. AWS는 VM·네트워크·raw 디스크를 제공하고 Kubernetes와 서비스는 직접 운영한다. 원본 로컬 환경은 보존했다. 사용자의 선택에 따라 AWS에는 새 계정을 생성하며 기존 Keycloak DB와 인증 비밀값을 가져오지 않는다.
+
+- 웹: <https://52.79.136.74/>
+- Argo CD: <https://52.79.136.74/argocd/>
+- Git: `oct28-yjkim/opensourceconsulting_interview`, `codex/aws-kubespray`
+- AWS 실행 체크아웃: `/home/yjkim/work/opensourceconsulting_interview-aws`
+- 실제 검증 결과: [AWS 검증 기록](aws-verification.md)
+- 설계 배경: [최초 계획](aws-kubespray-plan.md)
+
+## 구성
+
+| 노드 | 사설 IP | 사양 | 역할 |
+|---|---|---|---|
+| bastion | 10.42.10.5 | t4g.small, 2GiB | SSH 중계, 관리 CLI |
+| cp1 | 10.42.10.10 | t4g.medium, 4GiB | Kubernetes API, etcd |
+| worker1 | 10.42.10.11 | t4g.large, 8GiB | Cilium Gateway, Ceph, Argo CD |
+| worker2 | 10.42.10.12 | t4g.large, 8GiB | PG, Keycloak, 이력서, Prometheus |
+
+VPC `10.42.0.0/16`, public subnet `10.42.10.0/24`, AZ `ap-northeast-2a`. 모든 노드는 외부 다운로드용 IPv4가 있고 Bastion·worker1은 고정 EIP다. 노드 관리는 Bastion을 거쳐 사설 IP로 접속한다. Bastion SSH는 관리자 IP /32, worker1은 443 및 ACME용 80만 인터넷에 허용한다. EKS·RDS·ALB/NLB·NAT Gateway·AWS VPC CNI·AWS CCM·EBS CSI는 사용하지 않는다.
+
+OS gp3 20GiB × 4, Ceph raw gp3 20GiB × 1로 총 EBS 100GiB다. Ceph 볼륨 ID를 NVMe serial과 비교하고 root/마운트/기존 서명이 있으면 설치를 중단한다. 단일 MON/MGR/OSD, pool 복제 1이므로 저장 노드 장애 시 서비스 중단이 발생한다. PG 4Gi, 이력서 1Gi, Prometheus 1Gi는 `rook-resume-rbd`이며 PV는 `Retain`이다.
+
+| 구성요소 | 고정 버전 |
+|---|---|
+| Ubuntu ARM64 AMI | `ami-07cdb87b26b1fc53a` |
+| Kubespray | v2.32.0, `9751ea6f63244e433a7a6263d9ecf381e57bb8e9` |
+| Kubernetes / Cilium / Gateway API | 1.36.4 / 1.20.2 / 1.6.2 |
+| Rook / Ceph / Ceph CSI Operator | v1.21.3 / v20.2.4 / v1.1.0 |
+| Argo CD / Keycloak / PostgreSQL | v3.6.4 / 26.8.2 / 17.12-bookworm |
+| OAuth2 Proxy / nginx / Prometheus | v7.15.6 / 1.28.0-alpine / v3.16.0 |
+| Certbot / Terraform / AWS provider | v5.4.0 / 1.14.0 / 6.25.0 |
+
+## 접속과 계정
+
+AWS 계정은 새 비밀번호를 사용한다. 웹 열람은 `viewer`, Argo CD SSO는 `operator`, Keycloak 관리자는 `lab-admin`이다. 비밀번호는 Bastion의 `/home/ubuntu/.local/share/interview-lab/web/web-access.json`에 0600으로 보관하고 공개 Git이나 로그에 출력하지 않는다. viewer는 Argo CD 관리 권한이 없다.
+
+WSL의 AWS 체크아웃에서 다음 명령을 실행한다.
+
+```bash
+bash scripts/aws-lab.sh status
+bash scripts/aws-lab.sh verify --deep
+bash scripts/aws-lab.sh ssh
+```
+
+관리 화면은 각각 별도 터미널에서 터널을 유지한 상태로 연다.
+Keycloak 관리 화면은 Chrome/Edge의 loopback Secure-cookie 처리를 기준으로 한다. 관리 realm의 frontend URL도 해당 터널로 고정했다. 외부 사용자 realm은 공인 HTTPS를 유지한다.
+
+```bash
+bash scripts/aws-lab.sh ceph-tunnel
+# http://127.0.0.1:17000/ceph-dashboard/
+bash scripts/aws-lab.sh keycloak-tunnel
+# http://127.0.0.1:18081/auth/admin/master/console/
+```
+
+Keycloak 공개 라우트는 interview realm과 로그인 정적 리소스만 허용한다. Ceph Dashboard와 Prometheus는 공개 라우트가 없다. Bastion 접속 주소는 `.local/ssh_config`에 있으며 개인키도 `.local/`에만 있다. 관리자 공인 IP가 변경되면 Terraform `admin_cidr`를 새 /32로 갱신해 plan 검토 후 적용한다.
+
+## 배포와 운영 경계
+
+클러스터 기반은 Kubespray, Ceph·인증·모니터링은 설치 코드, 이력서 앱은 Argo CD가 관리한다. Argo Application은 이 브랜치의 `gitops/aws/resume`을 자동 동기화한다. 이력서 원본은 Git에 넣지 않으며 비공개 seed 작업으로 PVC에 적재한다. 앱은 해당 PVC를 읽기 전용으로 사용하고 service account token을 마운트하지 않는다.
+
+현재 작업용 스크립트의 경로는 Windows/WSL 작업 위치에 맞춰져 있다. 다른 PC에서 재현할 때는 먼저 `scripts/aws-*`의 ROOT/SOURCE와 `.local` 입력 경로를 해당 위치에 맞춘다. AWS 키는 Windows DPAPI 저장본을 실행 프로세스 환경변수로만 넘기며 EC2로 복사하지 않는다. Terraform state는 WSL의 `infra/terraform.tfstate` 한 곳을 기준으로 보존한다.
+
+실행 순서는 `aws-preflight` → `aws-prepare` → `aws-plan` → 검토한 `aws-apply` → `aws-cluster` → `aws-runtime` → 아래 단계다. 이미 생성된 환경에서 초기 apply를 무조건 반복하지 않는다.
+
+```bash
+bash scripts/aws-lab.sh storage
+bash scripts/aws-lab.sh certificates-staging
+bash scripts/aws-lab.sh certificates
+bash scripts/aws-lab.sh platform
+bash scripts/aws-lab.sh resume
+bash scripts/aws-lab.sh monitoring
+bash scripts/aws-lab.sh verify --deep
+```
+
+`aws/recover-cni.yml`은 API 초기화 뒤 CNI 설치 전에 중단된 초기 설치만 복구하는 제한된 도구다. API가 정상이고 Cilium이 없는 경우만 허용한다. 일반 설치나 정상 클러스터 재적용에는 사용하지 않는다.
+
+## HTTPS 갱신
+
+Certbot shortlived IP 인증서를 사용한다. worker1 hostNetwork Job이 TCP 80에서 ACME 검증을 수행하고 제한된 ServiceAccount가 지정 TLS Secret만 갱신한다. 운영 CronJob `platform-gateway/acme-renewer`는 UTC `17 */6 * * *`(한국 시간 03:17, 09:17, 15:17, 21:17)에 실행한다. 미갱신 상태에서 유효기간이 짧으므로 Job 실패와 외부 인증서 만료를 확인한다.
+
+```bash
+# 정상 갱신 조건 검사와 Secret 반영
+bash scripts/aws-lab.sh certificates
+# 필요할 때만 일회성 강제 갱신 검증; 반복 발급 제한에 주의
+bash scripts/aws-lab.sh certificates-renew-test
+```
+
+ACME 계정·인증서 state는 worker1 `/var/lib/interview-acme`에 있다. 이 경로와 Terraform state·SSH 개인키·Bastion의 비공개 계정 state는 각각 보호해 백업한다. staging 인증서는 별도 Secret을 써서 운영 TLS를 덮어쓰지 않는다. PC는 서비스·갱신 실행에 관여하지 않는다.
+
+## 비용과 종료
+
+AWS Price List에서 확인한 서울 Linux on-demand 단가로 14일 EC2 약 $76.88, gp3 100GiB 약 $4.26, IPv4 4개 $6.72, 합계 **약 $87.85**다. 세금·트래픽·추가 백업·환율은 제외하며 무료 크레딧도 차감하지 않았다. T4g Standard 모드이므로 CPU credit 고갈은 추가 과금 대신 성능 제한으로 나타날 수 있다.
+
+`ExpiresOn=2026-12-19`는 태그이며 자동 종료 예약이 아니다. 해당 일자 이후에도 직접 정리하기 전까지 과금된다. EC2 중지만으로 EBS·EIP 과금이 사라지지 않는다.
+
+종료 전 새 AWS Keycloak DB 논리 백업, 이력서 원본, 계정 state, ACME state, etcd snapshot을 보존하고 복원 가능 여부를 확인한다. `terraform plan -destroy`로 대상을 검토한다. 데이터 EBS에는 `prevent_destroy=true`가 있어 전체 삭제가 중단되도록 했다. 데이터 보존·삭제 선택을 확정한 뒤 보호 설정과 Terraform state를 함께 조정하고, 생성한 EC2·EBS·EIP·snapshot 잔존 여부를 AWS API로 확인한다. 이 문서는 자원 삭제를 실행하지 않는다.

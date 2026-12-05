@@ -15,7 +15,7 @@ for path in paths:
     path.write_text(path.read_text().rstrip()+'\n')
     path.chmod(0o644)
 PY
-git add .gitignore aws docs/aws-kubespray-plan.md gitops/aws/resume infra/*.tf infra/.terraform.lock.hcl infra/terraform.tfvars.example inventory/aws/group_vars requirements.txt versions.json
+git add .gitignore aws docs/aws*.md gitops/aws/resume infra/*.tf infra/tests infra/.terraform.lock.hcl infra/terraform.tfvars.example inventory/aws/group_vars requirements.txt versions.json
 git add vagrant/payload/platform/install.py vagrant/payload/platform/verify.py vagrant/payload/resume/check-ceph-disk.py vagrant/payload/resume/common.py vagrant/payload/resume/install.py vagrant/payload/resume/monitoring.py vagrant/payload/resume/storage.py vagrant/payload/resume/verify.py vagrant/payload/verify-lab.py
 git add scripts/aws-*.py scripts/aws-*.ps1 scripts/aws-*.sh scripts/setup-wsl.sh
 git diff --cached --check

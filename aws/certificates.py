@@ -1,5 +1,6 @@
 """Bootstrap and exercise ACME jobs before enabling the renewal CronJob."""
 import argparse
+import copy
 import importlib.util
 import json
 import pathlib
@@ -11,7 +12,7 @@ p=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
 
 
-def install(staging=False):
+def install(staging=False, force_renewal=False):
     namespace='platform-gateway'
     p.apply({'apiVersion':'v1','kind':'Namespace','metadata':{'name':namespace,
         'labels':{'lab.interview/web-exposed':'true'}}})
@@ -49,9 +50,13 @@ def install(staging=False):
                    [{'name':n,'emptyDir':{'sizeLimit':'64Mi'}} for n in ('work','logs','tmp')]}
     job_spec={'backoffLimit':1,'activeDeadlineSeconds':600,'ttlSecondsAfterFinished':86400,
               'template':{'spec':pod}}
+    manual_job_spec=copy.deepcopy(job_spec)
+    if force_renewal:
+        manual_job_spec['template']['spec']['containers'][0]['env'].append(
+            {'name':'ACME_FORCE_RENEWAL','value':'true'})
     job_name='acme-'+('staging' if staging else 'production')+'-'+secrets.token_hex(4)
     p.kubectl('create','-f','-',data=json.dumps({'apiVersion':'batch/v1','kind':'Job',
-        'metadata':{'name':job_name,'namespace':namespace},'spec':job_spec}))
+        'metadata':{'name':job_name,'namespace':namespace},'spec':manual_job_spec}))
     p.kubectl('-n',namespace,'wait','job/'+job_name,'--for=condition=Complete','--timeout=620s')
     p.kubectl('-n',namespace,'logs','job/'+job_name)
     if not staging:
@@ -65,4 +70,6 @@ def install(staging=False):
 if __name__=='__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('--staging',action='store_true')
-    install(parser.parse_args().staging)
+    parser.add_argument('--force-renewal',action='store_true',help='One manual renewal test; scheduled jobs keep their normal expiry checks')
+    args=parser.parse_args()
+    install(args.staging,args.force_renewal)

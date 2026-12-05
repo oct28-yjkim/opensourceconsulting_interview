@@ -281,6 +281,13 @@ def configure_keycloak(credentials):
         role = http(master + '/roles/admin', token=token)
         http(master + f'/users/{users[0]["id"]}/role-mappings/realm', 'POST', [role], token)
     token = login('lab-admin', credentials['keycloak_admin_password'])
+    if CONFIG.get('keycloak_admin_url'):
+        # Keep master-realm browser authentication on the private admin tunnel.
+        master_realm=http(master,token=token)
+        attributes=master_realm.get('attributes',{})
+        attributes['frontendUrl']=CONFIG['keycloak_admin_url']+'/auth'
+        http(master,'PUT',{'attributes':attributes},token)
+        token=login('lab-admin',credentials['keycloak_admin_password'])
     realms = http('/auth/admin/realms', token=token)
     if not any(r['realm'] == REALM for r in realms):
         http('/auth/admin/realms', 'POST', {'realm': REALM, 'enabled': True, 'sslRequired': 'all',
@@ -382,6 +389,13 @@ def main():
         private_write(STATE / 'migration/restore.log', result.stderr.decode(errors='replace'))
         if result.returncode:
             raise RuntimeError('PostgreSQL logical restore failed; inspect the private migration log')
+        counts = kubectl('-n', 'keycloak', 'exec', 'postgres-0', '--', 'psql', '-U', 'postgres',
+            '-d', 'keycloak', '-At', '-c',
+            'SELECT (SELECT count(*) FROM realm),(SELECT count(*) FROM user_entity),(SELECT count(*) FROM client);',
+            capture=True).strip()
+        assert counts == (STATE / 'migration/source-counts.txt').read_text().strip(), \
+            'Restored Keycloak realm/user/client counts differ from the source backup'
+        print('PASS restored realm/user/client counts match the source backup: ' + counts, flush=True)
         private_write(STATE / 'migration/restored', dt.datetime.now(dt.timezone.utc).isoformat() + '\n')
         kubectl('-n', 'keycloak', 'scale', 'deployment/keycloak', '--replicas=1')
         print('PostgreSQL logical backup restored before starting Keycloak.', flush=True)
@@ -405,7 +419,8 @@ def main():
               'keycloak_admin': {'username': 'lab-admin', 'password': credentials['keycloak_admin_password']},
               'argocd_keycloak_login': {'username': 'operator', 'password': credentials['operator_password']}})
     private_write(STATE / 'web-access.json', json.dumps(access, indent=2) + '\n')
-    print(f'Web platform ready: {BASE}/argocd/ and {BASE}/auth/admin/master/console/', flush=True)
+    admin_base = CONFIG.get('keycloak_admin_url', BASE)
+    print(f'Web platform ready: {BASE}/argocd/ and {admin_base}/auth/admin/master/console/', flush=True)
     print(f'Credentials stored privately in {STATE}/web-access.json', flush=True)
 
 

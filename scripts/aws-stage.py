@@ -2,6 +2,7 @@
 import json
 import os
 import pathlib
+import secrets
 import shutil
 import subprocess
 import yaml
@@ -18,11 +19,24 @@ for path in changed:
     shutil.copy2(SOURCE/path,ROOT/path)
     (ROOT/path).chmod(0o644)
 shutil.copytree(SOURCE/'aws',ROOT/'aws',dirs_exist_ok=True)
+shutil.copytree(SOURCE/'infra/tests',ROOT/'infra/tests',dirs_exist_ok=True)
+for path in (ROOT/'infra/tests').glob('*.hcl'):
+    path.write_text(path.read_text().rstrip()+'\n')
+    path.chmod(0o644)
+for path in (SOURCE/'docs').glob('aws*.md'):
+    target=ROOT/'docs'/path.name
+    target.write_text(path.read_text().rstrip()+'\n')
+    target.chmod(0o644)
 for path in (ROOT/'aws').rglob('*'):
     if path.is_file(): path.chmod(0o755 if path.suffix=='.sh' else 0o644)
 for path in (SOURCE/'scripts').glob('aws-*'):
-    shutil.copy2(path,ROOT/'scripts'/path.name)
-    (ROOT/'scripts'/path.name).chmod(0o755 if path.suffix=='.sh' else 0o644)
+    target=ROOT/'scripts'/path.name
+    if not target.exists() or target.read_bytes()!=path.read_bytes():
+        # A running shell keeps its old inode; never truncate an active script.
+        temporary=target.with_name(target.name+'.sync-'+secrets.token_hex(4))
+        shutil.copy2(path,temporary)
+        temporary.chmod(0o755 if path.suffix=='.sh' else 0o644)
+        temporary.replace(target)
 runtime=ROOT/'.local/payload'
 shutil.copytree(ROOT/'vagrant/payload',runtime,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__'))
 shutil.copytree(ROOT/'aws',runtime/'aws',dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__'))
@@ -43,6 +57,12 @@ text=(gitops/'resources.yaml').read_text()
 text=text.replace('https://192.168.56.11:8443',base).replace('192.168.56.11:8443',lab['public_ip'])
 text=text.replace("{name: X-Forwarded-Port, value: '8443'}","{name: X-Forwarded-Port, value: '443'}")
 assert '192.168.56.' not in text
+release=(SOURCE/'aws/gitops-release.txt').read_text().strip()
+objects=list(yaml.safe_load_all(text))
+for obj in objects:
+    if obj['kind']=='Deployment':
+        obj['spec']['template']['metadata'].setdefault('annotations',{})['lab.interview/aws-release']=release
+text=yaml.safe_dump_all(objects,sort_keys=False)
 (gitops/'resources.yaml').write_text(text)
 if not (ROOT/'.local/github-publish-approved').exists():
     # Read an already published commit and apply public AWS environment values

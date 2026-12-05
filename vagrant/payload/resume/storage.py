@@ -3,6 +3,7 @@ import hashlib
 import os
 import pathlib
 import subprocess
+import sys
 import urllib.request
 
 import yaml
@@ -69,11 +70,16 @@ def storage():
     objects = list(yaml.safe_load_all(text))
     if p.LAB.get('public_management') is False:
         objects = [o for o in objects if o['kind'] != 'HTTPRoute']
+    if p.LAB.get('environment') == 'aws':
+        cluster=next(o for o in objects if o['kind']=='CephCluster')
+        cluster['spec']['security']['cephx']['csi']['keyType']='aes256k'
     p.apply(objects)
     wait_json(['-n','rook-ceph','get','cephcluster','rook-ceph'],
               lambda v: v.get('status',{}).get('phase')=='Ready', 'Ceph cluster', 1200)
     wait_json(['-n','rook-ceph','get','cephblockpool','resume-pool'],
               lambda v: v.get('status',{}).get('phase')=='Ready', 'resume RBD pool')
+    if p.LAB.get('environment') == 'aws':
+        p.command([sys.executable,str(ROOT.parent/'aws/ceph-security.py')])
 
 
 def main():

@@ -8,6 +8,7 @@ cp "$SOURCE/versions.json" versions.json
 .venv/bin/python -m compileall -q aws vagrant/payload scripts
 .venv/bin/python -m unittest discover -s vagrant/tests -v
 .tools/bin/kubectl kustomize gitops/aws/resume > .local/aws-resume-rendered.yaml
+.tools/bin/terraform -chdir=infra test
 git diff --check
 git check-ignore infra/deployment.auto.tfvars.json .local/migration/platform-secrets.json .local/payload/resume/content/resume.pdf inventory/aws/hosts.yaml
 python3 - <<'PY'

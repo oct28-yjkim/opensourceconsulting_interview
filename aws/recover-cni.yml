@@ -1,0 +1,73 @@
+---
+# One-time recovery for an initialized API server whose first install stopped
+# before kubeadm worker joins and Cilium. Do not use this as the normal installer.
+- name: Validate and load Kubespray execution defaults
+  import_playbook: ../.tools/kubespray/playbooks/boilerplate.yml
+
+- name: Gather the normal Kubespray host facts
+  import_playbook: ../.tools/kubespray/playbooks/internal_facts.yml
+
+- name: Require a healthy API and an absent Cilium installation
+  hosts: kube_control_plane
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Check API readiness without changing certificates or cluster state
+      ansible.builtin.command: /usr/local/bin/kubectl --kubeconfig /etc/kubernetes/admin.conf get --raw=/readyz
+      register: api_readiness
+      changed_when: false
+    - name: Check whether Cilium has already been installed
+      ansible.builtin.command: /usr/local/bin/kubectl --kubeconfig /etc/kubernetes/admin.conf -n kube-system get daemonset cilium --ignore-not-found -o name
+      register: existing_cilium
+      changed_when: false
+    - name: Confirm this is the observed partial-bootstrap condition
+      ansible.builtin.assert:
+        that:
+          - api_readiness.stdout == 'ok'
+          - existing_cilium.stdout == ''
+
+- name: Complete control plane clients and cluster roles
+  hosts: kube_control_plane
+  become: true
+  gather_facts: false
+  roles:
+    - kubespray_defaults
+    - kubernetes/client
+    - kubernetes-apps/cluster_roles
+
+- name: Join workers and install the CNI using unmodified Kubespray roles
+  hosts: k8s_cluster
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  environment: '{{ proxy_disable_env }}'
+  roles:
+    - kubespray_defaults
+    - kubernetes/kubeadm
+    - kubernetes/node-label
+    - kubernetes/node-taint
+    - kubernetes-apps/common_crds
+    - network_plugin
+
+- name: Install the normal Kubernetes addons
+  hosts: kube_control_plane
+  become: true
+  gather_facts: false
+  environment: '{{ proxy_disable_env }}'
+  roles:
+    - kubespray_defaults
+    - kubernetes-apps/external_cloud_controller
+    - kubernetes-apps/policy_controller
+    - kubernetes-apps/ingress_controller
+    - kubernetes-apps/external_provisioner
+    - kubernetes-apps
+
+- name: Apply final host DNS settings
+  hosts: k8s_cluster
+  become: true
+  gather_facts: false
+  roles:
+    - kubespray_defaults
+    - role: kubernetes/preinstall
+      when: dns_mode != 'none' and resolvconf_mode == 'host_resolvconf'
+      dns_late: true
