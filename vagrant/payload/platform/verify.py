@@ -114,7 +114,13 @@ def main():
     assert sso_user['loggedIn'] is True and 'argocd-admins' in sso_user.get('groups', [])
     with browser.open(install.BASE + '/argocd/api/v1/applications', timeout=30) as response:
         assert response.status == 200
-    print('PASS Argo CD -> Keycloak operator login -> OIDC callback -> authorized applications API', flush=True)
+        visible_apps = json.load(response)
+    expected_apps = json.loads(install.kubectl('-n', 'argocd', 'get', 'applications', '-o', 'json', capture=True))
+    expected_names = {app['metadata']['name'] for app in expected_apps.get('items', [])}
+    visible_names = {app['metadata']['name'] for app in visible_apps.get('items') or []}
+    assert expected_names == visible_names, f'operator app list mismatch: expected {sorted(expected_names)}, got {sorted(visible_names)}'
+    print('PASS Argo CD -> Keycloak operator login -> OIDC callback -> visible applications: '
+          + ', '.join(sorted(visible_names)), flush=True)
 
 
 if __name__ == '__main__':
