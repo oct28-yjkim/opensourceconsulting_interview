@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 역할: 검토한 AWS 생성 계획 적용
 # 실행: AWS 인증된 WSL, 계획 검토 후
-# 입출력·영향: aws.tfplan·이미지 검사 결과 → 유료 EC2/EBS/네트워크 생성·Terraform 출력
+# 입출력·영향: .local/aws/terraform.tfplan·이미지 검사 결과 → 유료 EC2/EBS/네트워크 생성·Terraform 출력
 set -euo pipefail
 umask 077
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"

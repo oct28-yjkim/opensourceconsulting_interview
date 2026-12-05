@@ -11,9 +11,11 @@ Vagrant와 AWS는 같은 Kubernetes·GitOps 정의를 사용합니다. 환경 �
 | worker1 | Cilium 진입점·Argo CD·Ceph | 192.168.56.11, 8 GiB | 10.42.10.11, t4g.large |
 | worker2 | PostgreSQL·Keycloak·웹·Prometheus | 192.168.56.12, 6 GiB | 10.42.10.12, t4g.large |
 
-Vagrant는 Ubuntu 24.04 amd64, AWS는 Ubuntu 24.04 ARM64입니다. AWS의 현재 AMI는 Amazon Linux가 아닙니다. Bastion은 Kubernetes에 등록하지 않습니다.
+Vagrant는 Ubuntu 24.04 amd64, AWS는 Ubuntu 24.04 ARM64입니다. Bastion은 관리 전용이며 Kubernetes에 등록하지 않습니다.
 
-Ceph는 worker1의 별도 20 GiB 디스크를 사용합니다. AWS는 OS EBS 20 GiB × 4대와 Ceph EBS 20 GiB로 구성합니다. 새 Vagrant 환경도 worker1의 Ceph 디스크 하나에 세 PVC를 두며, worker2에 별도 PostgreSQL 디스크를 만들지 않습니다.
+Ceph는 worker1의 별도 20 GiB 디스크에 세 데이터 볼륨을 저장합니다. AWS는 OS EBS 20 GiB × 4대와 Ceph EBS 20 GiB로 총 100 GiB를 사용합니다.
+
+AWS는 단일 가용 영역의 공인 서브넷에 배치합니다. EC2마다 공인 IP가 있으며 Bastion·worker1은 고정 EIP를 사용합니다. 보안 그룹은 worker1의 80/443과 관리자 IP에서 Bastion으로 들어오는 SSH만 외부에 허용합니다.
 
 ## 논리 구성
 
@@ -36,7 +38,7 @@ flowchart LR
     Bastion --> API[Kubernetes API]
 ```
 
-Cilium Envoy가 HTTPS를 종료하고 HTTPRoute로 서비스에 전달합니다. 별도 HAProxy·Ingress Controller·AWS ALB를 사용하지 않습니다. Cilium의 hostNetwork Gateway는 worker1에서만 실행합니다.
+Cilium Envoy가 HTTPS를 종료하고 HTTPRoute로 서비스에 전달합니다. hostNetwork Gateway는 worker1에서만 실행합니다. Vagrant는 로컬 CA, AWS는 공인 인증서를 사용합니다.
 
 AWS는 worker1 EIP의 443으로 이력서·Argo CD·로그인용 Keycloak realm을 제공합니다. Keycloak 관리자 화면과 Ceph Dashboard는 Bastion SSH 터널로만 접근합니다. Vagrant는 host-only 주소의 8443으로 네 화면에 접속합니다. 실제 주소는 [Vagrant 절차](vagrant.md)와 [AWS 절차](aws.md)에 있습니다.
 
@@ -48,9 +50,9 @@ AWS는 worker1 EIP의 443으로 이력서·Argo CD·로그인용 Keycloak realm�
 | Kubespray | Kubernetes·containerd·Cilium·Gateway API |
 | Bootstrap | 전용 디스크 확인·기존 Secret·TLS·Argo CD·최상위 Application |
 | Argo CD `platform` | Rook/CSI·Ceph·DB·Keycloak·Gateway·Prometheus·설정 Job |
-| Argo CD `resume` | 서비스 계정·PVC·웹·OAuth2 Proxy·초기 샘플 |
+| Argo CD `resume` | 서비스 계정·PVC·웹·OAuth2 Proxy·HTTPRoute |
 
-상위 `lab`의 wave 10은 platform, wave 20은 resume입니다. 자식 Application이 `Synced`·`Healthy`이고 Sync가 `Succeeded`여야 다음 단계로 넘어갑니다. Platform은 Rook/CSI → Ceph → StorageClass → PostgreSQL → Keycloak → 로그인 설정 → Prometheus → Dashboard 설정 순서입니다.
+상위 `lab`의 wave 10은 platform, wave 20은 resume입니다. 자식 Application이 `Synced`·`Healthy`이고 Sync가 `Succeeded`여야 다음 단계로 넘어갑니다. 세부 순서는 [자동 Sync 흐름](code-reading.md#4-자동-sync-순서를-확인한다)에 있습니다.
 
 ## 데이터와 권한
 
@@ -62,14 +64,18 @@ AWS는 worker1 EIP의 443으로 이력서·Argo CD·로그인용 Keycloak realm�
 
 세 PVC 모두 `rook-resume-rbd` StorageClass를 사용하며 PV reclaim policy는 `Retain`입니다. 단일 OSD·복제 수 1이므로 데이터 복제에 의한 장애 복구는 제공하지 않습니다. Prometheus는 24시간·256 MB 보존 상한을 둡니다.
 
-`service-resume`은 **웹 Pod의 Kubernetes ServiceAccount 이름**입니다. 웹사이트 이름이나 로그인 계정이 아닙니다. API 토큰 자동 마운트와 API 권한을 부여하지 않으며 콘텐츠 PVC와 컨테이너 루트 파일시스템은 읽기 전용입니다. NetworkPolicy로 웹 접근을 로그인 프록시로 제한합니다.
+`service-resume`은 **웹 Pod의 Kubernetes ServiceAccount 이름**입니다. API 토큰 자동 마운트와 API 권한을 부여하지 않으며 콘텐츠 PVC와 컨테이너 루트 파일시스템은 읽기 전용입니다. NetworkPolicy로 웹 접근을 로그인 프록시로 제한합니다.
 
 | 사용자 | 용도 |
 |---|---|
 | `viewer` | Keycloak 로그인 후 이력서 조회 |
-| `operator` | Keycloak SSO로 Argo CD 앱·Pod 로그 관리 |
+| `operator` | Keycloak SSO로 Argo CD 앱·Pod 로그 조회 |
 | `lab-admin` | Keycloak 관리 |
 | Argo CD `admin` | SSO 장애 시 로컬 관리 |
 | Ceph `admin` | 별도 Ceph Dashboard 로그인 |
 
-비밀번호와 실제 이력서는 Git 밖에 둡니다. PostgreSQL은 Keycloak realm·사용자·클라이언트를 영속화하므로 이 구성에 필요합니다. Ceph Dashboard는 RBD 볼륨을 보여주며, 볼륨 안의 이력서 파일은 웹 또는 Pod에서 확인합니다.
+PostgreSQL은 Keycloak realm·사용자·클라이언트를 영속화합니다. 비밀번호와 개인 이력서 파일은 Git 밖에 둡니다.
+
+## 실습 범위
+
+제어 노드·진입점·OSD·DB는 단일 구성입니다. Ceph에는 복제 수 1 경고가 있으며, Vagrant에는 인증키 호환 경고도 남습니다. `Retain`과 삭제 보호는 별도 백업을 대신하지 않습니다.

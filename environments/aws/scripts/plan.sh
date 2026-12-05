@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 역할: 새 환경 생성 계획 작성
-# 실행: AWS 인증된 WSL, 새 설치 3단계
+# 실행: AWS 인증된 WSL/Linux, preflight·prepare 후
 # 입출력·영향: preflight·관리자 IP·공개키 → tfvars와 .local/aws/terraform.tfplan; 기존 환경 변경용 아님
 set -euo pipefail
 umask 077

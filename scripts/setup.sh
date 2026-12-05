@@ -6,7 +6,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
-case "$ROOT" in /mnt/*) echo 'Copy/clone into ~/work/interview-infra before running.'; exit 1;; esac
+case "$ROOT" in /mnt/*) echo 'Copy/clone into ~/work/opensourceconsulting_interview before running.'; exit 1;; esac
 command -v curl >/dev/null
 command -v unzip >/dev/null
 command -v git >/dev/null

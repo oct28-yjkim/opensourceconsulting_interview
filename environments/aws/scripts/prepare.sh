@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 역할: 도구·키·Terraform 초기화
 # 실행: WSL, preflight 다음
-# 입출력·영향: versions·infra → .venv·.tools·SSH 키·Terraform init/fmt/validate
+# 입출력·영향: versions.json·Terraform 코드 → .venv·.tools·SSH 키·Terraform init/validate
 set -euo pipefail
 umask 077
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
