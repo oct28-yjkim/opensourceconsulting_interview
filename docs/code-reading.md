@@ -1,6 +1,6 @@
 # 실행 순서로 이해하는 구축 과정
 
-처음에는 **상태 확인 → 필요한 작업 선택 → 결과 확인** 순서로 따라간다. 이미 설치된 환경에서 새 설치 명령을 다시 실행할 필요는 없다. 아래는 현재 PC 기준이며, 새 PC의 준비 사항은 [Vagrant 설치](vagrant.md)와 [AWS 설치](aws.md)를 따른다.
+새 설치는 **1번 실행 환경 선택 → 3번 새 설치**, 이미 설치된 환경은 **1번 → 2번 상태 확인 → 4번 필요한 변경** 순서로 따라간다. 아래는 현재 PC 기준이며, 새 PC의 준비 사항은 [Vagrant 설치](vagrant.md)와 [AWS 설치](aws.md)를 따른다.
 
 ## 1. 실행할 환경을 고른다
 
@@ -46,29 +46,52 @@ bash scripts/aws-lab.sh verify
 
 ## 3. 새 환경은 이 순서로 만든다
 
-서버부터 새로 만드는 경우에만 이 순서를 사용한다. 준비 단계와 성공 조건까지 포함한 실제 작업은 [Vagrant 설치](vagrant.md), [AWS 설치](aws.md)를 따라 한 단계씩 진행한다.
+서버부터 새로 만드는 경우에만 이 순서를 사용한다. **직접 실행**은 내가 터미널에서 입력하거나 설정을 고치는 일이다. **자동 진행**은 그 명령 안에서 도구가 이어서 수행하는 일이다. 자동 진행 항목의 내부 스크립트를 별도로 실행하지 않는다.
 
 ```text
-서버 만들기 → Kubernetes 설치 → bootstrap → Argo CD의 서비스 설치
+직접 명령 입력 → 자동 작업과 준비 대기 → 명령 종료·결과 확인 → 다음 직접 단계
 ```
 
-Vagrant에서는 `lab up`이 서버와 설치 도구를 준비한다. 이어서 `lab cluster`를 실행하면 Kubernetes·Cilium 설치 후 bootstrap과 Argo CD 서비스 설치까지 연결된다. 마지막에 `lab check`로 확인한다.
+### Vagrant: 직접 실행할 것은 무엇인가
 
-AWS에서는 같은 작업을 다음처럼 나누어 실행한다. **AWS 인증과 PC 도구가 준비된 상태**에서 시작하며, 각 줄의 성공을 확인한 후 다음으로 넘어간다.
+위의 PowerShell 함수를 준비한 뒤 다음 순서로 진행한다. 자동 작업의 세부 순서와 실패 시 확인 위치는 [Vagrant 설치](vagrant.md)에 있다.
 
-| 순서 | 실행할 명령 또는 작업 | 다음 단계로 넘어갈 기준 |
+| 직접 단계 | 내가 실행하거나 확인할 일 | 명령이 자동으로 진행하는 일 |
 |---|---|---|
-| 1. 사전 준비 | `bash scripts/aws-preflight.sh` → `bash scripts/aws-prepare.sh` → `.venv/bin/python scripts/aws-images.py` | 계정·할당량·도구·ARM64 이미지 검사 성공 |
-| 2. 계획 검토 | `bash scripts/aws-plan.sh` 후 `.tools/bin/terraform -chdir=infra show ../.local/aws.tfplan` | 계정·리전·관리자 IP·생성 자원을 확인 |
-| 3. 서버 생성 | `bash scripts/aws-apply.sh` | EC2 4대 status OK. 이 단계부터 자원 비용 발생 |
-| 4. 클러스터 설치 | `bash scripts/aws-cluster.sh` | Kubernetes 노드 3대 Ready |
-| 5. 주소 반영 | [AWS 설치 4단계](aws.md#4-kubernetes-설치와-주소-연결)의 GitOps 주소 수정 후 commit·push | 새 공인 IP와 Git의 설정이 일치 |
-| 6. 관리 환경 준비 | `bash scripts/aws-runtime.sh` | Bastion 도구·접속·클러스터 검사 성공 |
-| 7. 서비스 설치 | `bash scripts/aws-lab.sh bootstrap` | Argo CD 세 앱과 전체 기능 검사 성공 |
+| 1. 서버 준비 | `lab up` 성공 후 `lab status`로 VM 4대 running 확인 | 소스·SSH 키 준비 → VM 생성 → OS·시간 동기화 → Bastion의 Kubespray 도구 준비 |
+| 2. 클러스터와 서비스 설치 | `lab cluster` | inventory 생성 → Kubernetes·Cilium → bootstrap → Argo CD platform → resume → 계정 파일·CA를 PC에 저장 |
+| 3. 접속 확인 | `lab check`, 실습 CA 신뢰 등록, 브라우저 로그인 | check는 코드 동기화와 상태 조회를 수행. CA 신뢰 등록과 브라우저 로그인은 직접 진행 |
 
-여기서 **bootstrap**은 Argo CD가 일을 시작할 수 있도록 비밀번호·인증서·Argo CD 자체와 상위 앱을 준비하는 단계다. Ceph·PG·Keycloak을 모두 개별 스크립트로 설치하는 단계가 아니다.
+새 설치의 `lab cluster`에는 bootstrap이 포함되어 있다. 성공한 뒤 `lab bootstrap`을 추가로 실행할 필요는 없다. 명령이 오류로 끝나면 해당 단계를 해결한 뒤 계속한다.
 
-Argo CD의 `lab` 앱은 먼저 `platform`을 준비시키고, 그다음 `resume`을 등록한다. platform 내부에서는 Ceph → 저장소 → PG → Keycloak → 계정 설정 → Prometheus·Dashboard 검사 순서로 진행한다. resume은 저장 공간을 준비한 뒤 빈 곳에만 샘플을 넣고 웹·로그인 프록시를 실행한다. 앞 단계가 준비되어야 다음 단계가 진행되며, 이 순서를 정한 숫자가 **sync wave**다.
+### AWS: 명령 사이의 직접 작업도 구분한다
+
+AWS 인증과 PC 준비는 [AWS 설치 1단계](aws.md#1-실행-위치와-aws-인증-확인)에서 진행한다. 아래 명령은 WSL에서 **각각 직접 실행**한다. 한 명령이 다음 행의 명령까지 호출하지는 않는다.
+
+| 직접 단계 | 내가 실행하거나 확인할 일 | 명령이 자동으로 진행하는 일 |
+|---|---|---|
+| 1. 사전 조회 | `bash scripts/aws-preflight.sh` | 계정·할당량·AMI·단가 조회 |
+| 2. 도구 준비 | `bash scripts/aws-prepare.sh` | PC 도구·Python 환경·SSH 키·Terraform 초기화 |
+| 3. 이미지 검사 | `.venv/bin/python scripts/aws-images.py` | ARM64 지원 검사·검사 결과 저장 |
+| 4. 계획 검토 | `bash scripts/aws-plan.sh` 후 계획 내용을 직접 검토 | 입력값·생성 계획 작성과 자원 수 검사. 적용은 하지 않음 |
+| 5. 서버 생성 | `bash scripts/aws-apply.sh` | Terraform 적용 → 출력 저장 → EC2 4대 status OK 대기. 여기부터 자원 비용 발생 |
+| 6. 클러스터 설치 | `bash scripts/aws-cluster.sh` | inventory 생성 → 접속 검사 → Kubespray로 Kubernetes·Cilium 설치 |
+| 7. 주소 연결 | [새 IP를 GitOps에 수정하고 commit·push](aws.md#4-kubernetes-설치와-주소-연결) | 주소 수정·게시를 대신하는 자동 단계는 없음 |
+| 8. 실행 환경 준비 | `bash scripts/aws-runtime.sh` | 코드 조립·복사 → Bastion 도구·접속 설정 → 클러스터 검사 |
+| 9. 서비스 설치 | `bash scripts/aws-lab.sh bootstrap` | 디스크·시간 검사 → Secret·최초 공인 TLS·Argo CD → platform → resume → 전체 기능 검사 |
+| 10. 외부 확인 | `.venv/bin/python scripts/aws-external-check.py`, PC 브라우저 로그인 | 외부 검사 명령은 TLS·관리 포트 공개 여부 확인. 브라우저 로그인은 직접 진행 |
+
+특히 `aws-cluster.sh`는 Kubernetes 설치에서 끝난다. `aws-runtime.sh`도 서비스 설치를 시작하지 않는다. **AWS에서는 bootstrap을 별도 명령으로 실행해야 한다.** 반대로 최초 인증서 발급과 설치 직후의 전체 기능 검사는 bootstrap 안에 포함되어 있어 정상 완료 후 반복할 필요가 없다.
+
+### Argo CD에 넘어간 뒤의 자동 순서
+
+bootstrap은 비밀번호·인증서·Argo CD와 상위 `lab` 앱을 준비한다. 그다음은 클러스터의 Argo CD가 아래 순서를 진행한다.
+
+1. `platform`: Rook·CSI → Ceph → 풀·PVC·Gateway → PG → Keycloak → 계정 설정 → Prometheus·Dashboard 검사.
+2. platform의 준비와 설정 Job 성공을 확인한 뒤 `resume` 등록.
+3. `resume`: PVC 준비 → 비어 있을 때 샘플 HTML 입력 → 웹·로그인 프록시 시작.
+
+앞 단계의 준비를 기다리도록 정한 번호가 **sync wave**다. 세부 번호는 [구성도의 설치 순서](architecture.md#gitops-설치-순서)에 있다. 실제 이력서·PDF 교체는 자동 설치에 포함되지 않으며, 아래의 게시 절차로 별도 진행한다.
 
 ## 4. 설치 후 변경할 때는 작업에 맞는 명령만 쓴다
 
