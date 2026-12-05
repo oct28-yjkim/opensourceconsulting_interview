@@ -27,7 +27,7 @@ Windows의 `Documents/ChatGPT/Interview`에 남은 예전 코드 복사본으로
 | [구성도](docs/architecture.md) | 서버·서비스·계정은 어떻게 연결되는가? |
 | [Vagrant 설치](docs/vagrant.md) | PC에서 무엇을 어떤 순서로 실행하고 확인하는가? |
 | [AWS 설치](docs/aws.md) | EC2 준비부터 GitOps 설치·외부 접속까지 어떻게 진행하는가? |
-| [파일 설명](docs/code-reading.md) | 각 파일은 왜 필요하며, 코드의 표현은 무슨 뜻인가? |
+| [실행 흐름](docs/code-reading.md) | 어떤 순서로 실행하고, 결과와 코드를 어떻게 확인하는가? |
 
 새 Vagrant 설치는 `lab up` → `lab cluster`다. AWS는 인증·도구·계획 검토 후 EC2 → Kubespray → bootstrap 순서다. **이미 설치된 환경의 재실행은 각 설치 문서의 ‘기존 환경’ 항목을 따른다.**
 

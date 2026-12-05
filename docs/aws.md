@@ -161,7 +161,7 @@ GitOps YAML 변경은 `codex/aws-kubespray`에 반영한다. 기존 환경의 �
 
 개인 파일 게시에는 Bastion `/opt/interview/resume/content/index.html`, 선택한 PDF와 `selection.json`을 준비한 뒤 `resume-publish`를 사용한다. `selection.json`의 `pdf`가 true일 때 PDF를 게시한다. 기존 파일을 백업하고 교체하므로 일반 설치 단계에 넣지 않는다. 자동 seed는 공개 HTML만 초기화한다.
 
-`aws/verify-persistence.py`는 DB 논리 백업·임시 DB 복원·Pod 재생성을 수행한다. `verify-network.py`, `verify-seed.py`는 임시 Pod/Job을 만든다. 이름에 verify가 있어도 모두 조회 전용은 아니므로 [파일별 영향](code-reading.md)을 확인한다. `recover-cni`는 API 초기화 후 Cilium 설치 전에 실패한 경우에만 사용한다.
+`aws/verify-persistence.py`는 DB 논리 백업·임시 DB 복원·Pod 재생성을 수행한다. `verify-network.py`, `verify-seed.py`는 임시 Pod/Job을 만든다. 이름에 verify가 있어도 모두 조회 전용은 아니므로 [점검과 문제 해결 순서](code-reading.md)을 확인한다. `recover-cni`는 API 초기화 후 Cilium 설치 전에 실패한 경우에만 사용한다.
 
 ## 인증서·데이터 보존과 종료
 
