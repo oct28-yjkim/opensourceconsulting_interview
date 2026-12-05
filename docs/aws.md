@@ -40,6 +40,8 @@ Argo CD에서 앱이 비어 보이면 **User Info**에서 실제 사용자와 �
 
 WSL의 AWS 체크아웃에서 다음 명령을 실행한다.
 
+Pod 로그는 `operator`로 로그인한 뒤 `platform` 또는 `resume` Application의 리소스 트리에서 **Pod → LOGS**를 선택한다. 상위 `lab`은 자식 Application만 관리하므로 Pod가 없다. AppProject에는 Pod·ReplicaSet을 명시적으로 허용해야 하위 자원과 로그가 보인다. viewer의 앱·로그 접근은 계속 차단한다.
+
 ```bash
 bash scripts/aws-lab.sh status
 bash scripts/aws-lab.sh verify --deep

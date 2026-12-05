@@ -122,6 +122,22 @@ def main():
     assert expected_names == visible_names, f'operator app list mismatch: expected {sorted(expected_names)}, got {sorted(visible_names)}'
     print('PASS Argo CD -> Keycloak operator login -> OIDC callback -> visible applications: '
           + ', '.join(sorted(visible_names)), flush=True)
+    for app, prefix in [('platform', 'keycloak-'), ('resume', 'resume-web-')]:
+        with browser.open(install.BASE + '/argocd/api/v1/applications/' + app
+                          + '/resource-tree?appNamespace=argocd', timeout=30) as response:
+            nodes = json.load(response).get('nodes', [])
+        assert any(node['kind'] == 'ReplicaSet' for node in nodes), app + ': ReplicaSets hidden by project'
+        pod = next((node for node in nodes if node['kind'] == 'Pod' and node['name'].startswith(prefix)), None)
+        assert pod, app + ': workload Pods hidden by project'
+        live = json.loads(install.kubectl('-n', pod['namespace'], 'get', 'pod', pod['name'], '-o', 'json', capture=True))
+        query = urllib.parse.urlencode({'namespace': pod['namespace'],
+            'container': live['spec']['containers'][0]['name'], 'follow': 'false', 'tailLines': 1, 'appNamespace': 'argocd'})
+        with browser.open(install.BASE + '/argocd/api/v1/applications/' + app + '/pods/' + pod['name']
+                          + '/logs?' + query, timeout=30) as response:
+            entries = [json.loads(line) for line in response.read(65536).decode().splitlines() if line.strip()]
+        assert not any('error' in entry for entry in entries), app + ': Pod log stream error'
+        assert any(entry.get('result', {}).get('content') for entry in entries), app + ': Pod logs empty'
+        print('PASS operator Pod tree and log stream: ' + app + ' (log contents not printed)', flush=True)
     with browser.open(install.BASE + '/argocd/auth/logout', timeout=30) as response:
         response.read()
         assert response.url.startswith(install.BASE + '/argocd'), 'Logout did not return to Argo CD'

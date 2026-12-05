@@ -245,6 +245,7 @@ def resume_credentials():
 
 
 def projects():
+    # Project whitelists also filter workload children in the UI and Pod log selection.
     repository = CONFIG['repository']
     specs = {
         'bootstrap': {'sourceRepos':[repository],
@@ -258,6 +259,7 @@ def projects():
                 ('apiextensions.k8s.io','CustomResourceDefinition'),('rbac.authorization.k8s.io','ClusterRole'),
                 ('rbac.authorization.k8s.io','ClusterRoleBinding'),('storage.k8s.io','StorageClass')]],
             'namespaceResourceWhitelist':[{'group':g,'kind':k} for g,k in [
+                ('','Pod'),('apps','ReplicaSet'),
                 ('','Service'),('','ConfigMap'),('','ServiceAccount'),('','PersistentVolumeClaim'),
                 ('apps','Deployment'),('apps','StatefulSet'),('apps','DaemonSet'),('batch','Job'),('batch','CronJob'),
                 ('rbac.authorization.k8s.io','Role'),('rbac.authorization.k8s.io','RoleBinding'),
@@ -269,6 +271,7 @@ def projects():
             'destinations':[{'server':'https://kubernetes.default.svc','namespace':'resume'}],
             'clusterResourceWhitelist':[],
             'namespaceResourceWhitelist':[{'group':g,'kind':k} for g,k in [
+                ('','Pod'),('apps','ReplicaSet'),
                 ('','ServiceAccount'),('','ConfigMap'),('','Service'),('','PersistentVolumeClaim'),
                 ('apps','Deployment'),('batch','Job'),('networking.k8s.io','NetworkPolicy'),
                 ('cilium.io','CiliumNetworkPolicy'),('gateway.networking.k8s.io','HTTPRoute')]]}}

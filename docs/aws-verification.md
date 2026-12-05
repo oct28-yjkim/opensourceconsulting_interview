@@ -15,6 +15,7 @@
 | 데이터 보존 | PVC UID/PV 이름, Ceph FSID, HTML/PDF SHA256, DB realm/user/client 수·계정 식별/비밀번호 해시, 기존 Secret 및 비공개 비밀번호 파일 해시 일치 |
 | 빈 볼륨 | 실제 seed 스크립트를 임시 emptyDir에서 실행해 샘플 생성 확인, 재실행 시 기존 파일 보존 확인 후 Job 삭제 |
 | 로그인 | Argo 로컬 admin, operator OIDC 로그인 및 lab/platform/resume 조회 성공, Argo 로그아웃 후 Keycloak 로그인 폼 재표시 |
+| Pod 로그 | AppProject에 Pod·ReplicaSet 허용 후 operator의 platform/resume 리소스 트리와 실제 로그 스트림 확인, viewer 로그 접근 거부 확인 |
 | 권한 | viewer는 lab/platform/resume 관리 API 접근 거부, 익명 요청은 로그인 필요 |
 | 이력서 | 로그인 후 원본 HTML/PDF 일치, PDF Range 206, 쓰기·삭제 거부, 웹/Keycloak 로그아웃 |
 | 컨테이너 격리 | 읽기 전용 이력서 볼륨, API token 미마운트, 불필요한 API 권한 없음, 다른 Pod의 Service 직접 접근 차단 |

@@ -148,6 +148,10 @@ def main():
     for name in ('lab','platform','resume'):
         denied(lambda:argo.open(p.BASE+'/argocd/api/v1/applications/'+name,timeout=20),(403,404))
     print('PASS viewer cannot access lab/platform/resume Argo CD administration',flush=True)
+    log_query=urllib.parse.urlencode({'namespace':'resume','follow':'false','tailLines':1,'appNamespace':'argocd'})
+    denied(lambda:argo.open(p.BASE+'/argocd/api/v1/applications/resume/pods/'+pod['metadata']['name']
+                           +'/logs?'+log_query,timeout=20),(403,404))
+    print('PASS viewer cannot read Argo CD Pod logs',flush=True)
     app=json.loads(p.kubectl('-n','argocd','get','application','resume','-o','json',capture=True))
     assert app['status']['sync']['status']=='Synced' and app['status']['health']['status']=='Healthy'
     assert len(app['status']['sync']['revision'])==40
