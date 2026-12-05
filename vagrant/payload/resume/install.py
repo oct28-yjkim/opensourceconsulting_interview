@@ -1,5 +1,6 @@
 """Install the local storage and identity prerequisites, then let Argo CD deploy."""
 import base64
+import argparse
 import hashlib
 import json
 import os
@@ -244,4 +245,14 @@ def main():
 
 
 if __name__=='__main__':
-    main()
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--storage-only',action='store_true')
+    args=parser.parse_args()
+    if args.storage_only:
+        os.umask(0o077)
+        STATE.mkdir(mode=0o700,parents=True,exist_ok=True)
+        p.apply({'apiVersion':'v1','kind':'Namespace','metadata':{'name':'rook-ceph','labels':{
+            'lab.interview/web-exposed':'true','pod-security.kubernetes.io/enforce':'privileged'}}})
+        storage()
+    else:
+        main()

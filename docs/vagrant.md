@@ -2,7 +2,7 @@
 
 1차에서 Windows PC의 VirtualBox VM으로 온프레미스 서버 구성을 재현하고, 2차에서 AWS EC2로 전환한다. 현재 실행 범위는 VM 생성, Bastion 준비, Kubespray Kubernetes 설치, Cilium Gateway, Argo CD·Keycloak·PostgreSQL, Rook-Ceph와 샘플 이력서 설치 및 HTTPS·SSO 검증이다.
 
-`platform` 단계는 [웹 플랫폼 가이드](platform.md)를 따른다. Worker 2의 5 GiB 디스크는 PostgreSQL 데이터에 사용한다. `resume` 단계는 [이력서·Ceph 가이드](resume.md)를 따르며, Worker 1의 20 GiB 디스크를 Ceph OSD로 사용한다. `smoke` 테스트 페이지는 인증된 이력서 서비스가 아니다.
+`storage` 단계에서 Worker 1의 20 GiB 디스크로 Ceph OSD를 준비한다. `platform` 단계는 [웹 플랫폼 가이드](platform.md)를 따르며 PostgreSQL도 Ceph RBD PVC를 사용한다. Worker 2의 기존 5 GiB 디스크는 PG 이전 시점 복구용으로 보존한다. `resume` 단계는 [이력서·Ceph 가이드](resume.md)를 따른다. `smoke` 테스트 페이지는 인증된 이력서 서비스가 아니다.
 
 ## 기본 배치
 
@@ -74,6 +74,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab validate
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab up
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab cluster
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab smoke
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab storage
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab platform
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab resume
 ```
@@ -90,7 +91,9 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab resume
 | `up` | VM 생성, SSH 접근 설정, Bastion에 Ansible·Kubespray 준비 |
 | `cluster` | Bastion 설정 갱신 후 Kubespray 실행, kubeconfig·kubectl 준비 |
 | `smoke` | 테스트 Pod·Service·Gateway·HTTPRoute 배포 후 내부/Windows HTTP 확인 |
-| `platform` | NTP 확인 → PostgreSQL 전용 디스크 준비 → Argo CD·Keycloak·HTTPS 설치 → SSO 검증·접속 정보 내보내기 |
+| `storage` | Rook·CSI·CephCluster·Pool·StorageClass 준비, Keycloak 설치 전 실행 |
+| `platform` | NTP 확인 → PostgreSQL Ceph PVC → Argo CD·Keycloak·HTTPS 설치 → SSO 검증·접속 정보 내보내기 |
+| `pg-ceph` | 기존 local PG 백업 → 정상 종료·파일 검증 복사 → Ceph PVC 전환·데이터·로그인 검증 |
 | `resume` | Rook·CSI·Ceph·Dashboard → PVC 최초 복사 → Keycloak 이력서 로그인 → Argo CD Application → 전체 검증 |
 | `monitoring` | 최소 Prometheus 설치·기존 Ceph 지표 수집·Dashboard 그래프 API 검증 |
 | `resume-publish` | 기존 이력서를 백업하고 비공개 HTML·PDF를 Ceph에 게시·검증하는 명시적 관리자 작업 |
@@ -148,7 +151,7 @@ VM 구성 변경은 실습 데이터를 보존한 후 `destroy` → 설정 수�
 
 ## 디스크 사용 전 확인
 
-Worker 1과 Worker 2에서 `lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS`로 추가 디스크를 확인한다. `up`·`cluster`·`smoke`는 포맷하지 않는다. `platform`은 Worker 2에서 크기·VirtualBox 식별자·파일시스템 서명을 검사한 뒤 빈 PostgreSQL 전용 디스크만 ext4로 포맷하고 UUID로 마운트한다. 기존 데이터가 있는 다른 디스크는 거부한다. `resume`은 Worker 1의 빈 전용 디스크만 확인하여 Rook이 BlueStore로 사용하게 한다. 재실행에서는 기록된 by-id·serial과 기존 Ceph 서명을 검사하며 데이터를 지우지 않는다. `/dev/sdb`처럼 순서만으로 디스크를 선택하지 않는다.
+Worker 1과 Worker 2에서 `lsblk -o NAME,SIZE,TYPE,FSTYPE,MOUNTPOINTS`로 추가 디스크를 확인한다. `up`·`cluster`·`smoke`는 포맷하지 않는다. `platform`은 Ceph PVC를 사용하며 Worker 2의 기존 PG 디스크를 포맷하거나 연결하지 않는다. `storage`와 `resume`은 Worker 1의 빈 전용 디스크만 확인하여 Rook이 BlueStore로 사용하게 한다. 재실행에서는 기록된 by-id·serial과 기존 Ceph 서명을 검사하며 데이터를 지우지 않는다. `/dev/sdb`처럼 순서만으로 디스크를 선택하지 않는다. [PG 이전·원본 보존](postgres-ceph.md)을 참고한다.
 
 Vagrant의 디스크 기능은 VirtualBox에서 별도 디스크를 생성·연결하며 디스크 변경에는 VM 재시작이 필요할 수 있다. [Vagrant 디스크 공식 문서](https://developer.hashicorp.com/vagrant/docs/disks/virtualbox)
 
@@ -181,7 +184,7 @@ Bento Ubuntu 24.04 box `202510.26.0`, Kubespray `v2.32.0`의 고정 commit을 �
 - Bastion에 Ansible 12.3.0, ansible-core 2.19.15, Kubespray v2.32.0 설치 완료. 실제 Bastion에서 전체 클러스터 플레이북의 `--syntax-check` 통과.
 - `vagrant up --provider=virtualbox --no-parallel` 정상 종료. Bastion·Control Plane·Worker 2대 모두 실행 중이며 전체 VM 메모리 배정은 19 GiB다.
 - Bastion에서 `cp1`, `worker1`, `worker2` 모두 Ansible `ping` 성공. 각 노드의 `192.168.56.10`, `.11`, `.12` 주소를 확인했다.
-- Worker 1의 Ceph용 20 GiB raw 디스크와 Worker 2의 PostgreSQL용 5 GiB 디스크가 연결되어 있다. 후속 `platform` 단계에서 Worker 2 디스크를 ext4로 마운트했다.
+- Worker 1의 Ceph용 20 GiB 디스크와 Worker 2의 기존 PG용 5 GiB 디스크가 연결되어 있다. 최초 `platform`에서 Worker 2 디스크를 ext4로 마운트했다. 2026-12-05 PG를 Ceph RBD 4Gi로 이전한 뒤 기존 디스크는 복구용으로 보존한다.
 - Worker 2는 첫 부팅에서 SSH 응답이 지연되어 해당 VM만 CLI로 재부팅한 뒤 정상 프로비저닝했다. 정확한 초기 지연 원인은 확인하지 않았다.
 - Kubernetes `v1.36.4`, containerd `2.3.5`, Cilium `1.20.2` 설치 완료. `cp1`, `worker1`, `worker2` 모두 `Ready`다.
 - Cilium·Envoy DaemonSet 각각 3/3, Cilium Operator 1/1, CoreDNS 2/2, metrics-server 1/1 준비 완료. `cilium-dbg status --brief`는 `OK`다.

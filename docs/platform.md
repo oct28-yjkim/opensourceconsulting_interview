@@ -8,7 +8,8 @@ flowchart LR
     GW -->|"/argocd"| ARGO["Worker 1 · Argo CD"]
     GW -->|"/auth"| KC["Worker 2 · Keycloak"]
     ARGO -. "OIDC · interview realm" .-> KC
-    KC --> PG["Worker 2 · PostgreSQL<br/>전용 5 GiB 디스크 · local PV"]
+    KC --> PG["Worker 2 · PostgreSQL<br/>postgres-data-ceph · 4 GiB"]
+    PG --> CEPH["Worker 1 · Ceph RBD<br/>rook-resume-rbd"]
 ```
 
 ## 접속과 계정
@@ -51,14 +52,15 @@ CA 개인키는 Bastion에만 보관한다. 서버 인증서는 90일, CA는 365
 
 ## 설치 및 재검증
 
-이미 Kubernetes 설치와 `smoke`가 성공한 상태에서 Windows PowerShell로 실행한다.
+이미 Kubernetes 설치와 `smoke`가 성공한 상태에서 Windows PowerShell로 실행한다. 새 환경은 `storage`로 Ceph를 먼저 준비한다. 기존 local PV의 PG가 있으면 [이전 가이드](postgres-ceph.md)의 `pg-ceph`를 먼저 실행한다.
 
 ```powershell
 $lab = '\\wsl.localhost\Ubuntu\home\yjkim\work\opensourceconsulting_interview\vagrant\lab.ps1'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab storage
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab platform
 ```
 
-이 명령은 최신 payload를 Bastion에 올리고 네 VM의 NTP를 확인한다. 이어서 PostgreSQL 전용 디스크와 local PV, Keycloak, 최소 Argo CD, TLS Gateway·HTTPRoute, realm·OIDC client·계정을 구성한 뒤 HTTPS·로그인을 검증한다. VM 전체나 Kubernetes를 다시 설치하지 않는다. `deploy` 명령은 Kubernetes와 HTTP smoke까지만 실행한다.
+`platform`은 최신 payload를 Bastion에 올리고 네 VM의 NTP를 확인한다. 이어서 PostgreSQL의 Ceph PVC, Keycloak, 최소 Argo CD, TLS Gateway·HTTPRoute, realm·OIDC client·계정을 구성한 뒤 HTTPS·로그인을 검증한다. VM 전체나 Kubernetes를 다시 설치하지 않는다. `deploy` 명령은 Kubernetes와 HTTP smoke까지만 실행한다.
 
 원본 설정은 `vagrant/payload/platform/`에 있다. 비밀값 원본은 Bastion의 `/home/vagrant/.local/share/interview-lab/web/`에 권한 0700 디렉터리와 0600 파일로 보관한다. 재실행은 이 값을 사용하며 기존 계정 비밀번호를 자동 초기화하지 않는다. UI에서 비밀번호를 바꾸었다면 로컬 검증·접속 정보와의 일치도 직접 관리해야 한다. DB 데이터는 존재하지만 비밀값 원본을 잃어버린 경우 임의 재생성하지 않고 중단한다.
 
@@ -80,20 +82,22 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab platform
 |---|---|---|
 | Argo CD | 3.6.4 · Worker 1 | server, repo-server, application-controller, Redis 각 1개 |
 | Keycloak | 26.8.2 · Worker 2 | production `start`, 단일 인스턴스·로컬 캐시 |
-| PostgreSQL | 17.12-bookworm · Worker 2 | 전용 ext4 디스크, 4 GiB local PV/PVC |
+| PostgreSQL | 17.12-bookworm · Worker 2 | `postgres-data-ceph` 4Gi, `rook-resume-rbd` SC, ext4 |
 | HTTPS 진입점 | 기존 Cilium Gateway · Worker 1 | 8443, 경로 `/argocd`·`/auth` |
 
-Argo CD는 직접 OIDC를 사용해 Dex가 필요하지 않다. 메모리 절약을 위해 ApplicationSet·Notifications 컨트롤러도 설치하지 않는다. 사용자 저장소 `https://github.com/oct28-yjkim/opensourceconsulting_interview.git`의 `codex/vagrant-lab` 브랜치에서 `gitops/vagrant/resume`을 `resume` Application으로 동기화한다. Rook-Ceph와 이력서는 별도의 `resume` 명령으로 설치하며 현재 배포를 완료했다.
+Argo CD는 직접 OIDC를 사용해 Dex가 필요하지 않다. 메모리 절약을 위해 ApplicationSet·Notifications 컨트롤러도 설치하지 않는다. 사용자 저장소 `https://github.com/oct28-yjkim/opensourceconsulting_interview.git`의 `codex/vagrant-lab` 브랜치에서 `gitops/vagrant/resume`을 `resume` Application으로 동기화한다. Rook-Ceph는 `storage`, 이력서와 모니터링은 `resume` 명령으로 설치한다.
 
 Keycloak의 사용자·realm·client 데이터는 PostgreSQL에 저장한다. PostgreSQL은 외부에 노출하지 않으며 같은 namespace의 Keycloak Pod만 네트워크 정책으로 접근한다. Keycloak HTTP는 Cilium ingress 경로로 제한하고 관리용 health 포트는 Gateway로 공개하지 않는다. Argo CD의 익명 접근은 비활성화한다.
 
-Worker 2의 추가 디스크를 크기·VirtualBox 고유 식별자·파일시스템 서명으로 확인하고 `/var/lib/interview-postgres`에 UUID로 마운트한다. 기존의 다른 파일시스템은 덮어쓰지 않는다. `platform` 명령은 Worker 1의 Ceph 디스크와 OS 디스크를 변경하지 않는다. Ceph 디스크는 `resume` 명령에서 별도로 검사하고 Rook이 관리한다.
+PG는 `rook-resume-rbd` SC의 별도 4Gi RBD 볼륨을 사용한다. 이력서·Prometheus와 같은 pool을 사용하지만 PVC와 파일시스템은 서로 다르다. 이전 Worker 2의 5Gi 디스크와 `postgres-data` local PVC는 이전 시점 복구용으로 보존하며 현재 PG에는 연결하지 않는다. `platform`은 기존 local PVC를 발견하면 자동 전환하지 않고 `pg-ceph` 실행을 요구한다.
 
-PV의 `Retain`은 PVC 삭제 후 Kubernetes가 데이터를 지우지 않는 정책이다. **`vagrant destroy`는 VM과 연결된 Vagrant 데이터 디스크를 삭제하므로 DB도 사라진다.** 평소 중단은 `lab.ps1 halt`, 재시작은 `lab.ps1 up`을 사용한다. 단일 DB·Keycloak·진입점이므로 재시작 중 잠시 로그인이 실패할 수 있다. HA와 외부 백업은 아직 구성하지 않았다.
+PV의 `Retain`은 PVC 삭제 후 Kubernetes가 데이터를 지우지 않는 정책이다. **`vagrant destroy`는 VM과 연결된 Vagrant 데이터 디스크를 삭제하므로 DB도 사라진다.** 평소 중단은 `lab.ps1 halt`, 재시작은 `lab.ps1 up`을 사용한다. 단일 Ceph OSD 장애는 이제 DB와 로그인에도 영향을 준다. 이전 시점 SQL 백업은 별도로 보관하지만 HA나 정기 백업은 구성하지 않았다.
 
 ## 검증 기록
 
-2026-12-04 실제 클러스터에서 확인했다.
+2026-12-05 PostgreSQL을 Ceph RBD PVC 4Gi로 이전했다. 파일 체크섬·101개 테이블 내용 일치, 기존 계정·OIDC 로그인과 설정 재적용을 확인했다. 원본 local PVC와 SQL 백업을 보존했으며 상세 결과는 [PG 이전 가이드](postgres-ceph.md)에 기록한다.
+
+아래는 2026-12-04 최초 local PV 설치 당시의 검증 기록이다.
 
 - Windows에서 로컬 CA 검증을 적용한 두 HTTPS 페이지 응답 200. 로컬 CA에 폐기 목록이 없어 Windows curl에는 `--ssl-revoke-best-effort`를 함께 사용했다.
 - Argo CD 로컬 관리자 로그인, Keycloak 영구 관리자 API 로그인과 `interview` realm 조회 성공.

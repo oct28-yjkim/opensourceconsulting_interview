@@ -31,7 +31,8 @@ flowchart TB
     HOST --> W2["worker2 · .12<br/>2 vCPU / 6 GiB<br/>Keycloak · PostgreSQL<br/>OAuth2 Proxy · Nginx · RBD controller<br/>Prometheus"]
     HOST --> B["bastion · .5<br/>2 vCPU / 2 GiB<br/>Kubespray · kubectl · 설치 스크립트"]
     W1 --> D1["전용 20 GiB VDI<br/>Ceph BlueStore · 단일 OSD"]
-    W2 --> D2["전용 5 GiB VDI<br/>ext4 · PostgreSQL local PV 4 GiB"]
+    W2 --> D2["이전 5 GiB VDI 보존<br/>PG 이전 시점 복구용 · 현재 미사용"]
+    W2 -->|"PG·이력서·Prometheus RBD PVC"| D1
     B -. SSH .-> CP
     B -. SSH .-> W1
     B -. SSH .-> W2
@@ -47,10 +48,11 @@ flowchart LR
     G -->|"/"| O["OAuth2 Proxy<br/>resume-viewers 그룹 확인"]
     G -->|"/auth"| K["Keycloak"]
     O -. "OIDC + PKCE" .-> K
-    K --> P["PostgreSQL<br/>별도 local PV"]
+    K --> P["PostgreSQL<br/>별도 RBD PVC 4 GiB"]
     O --> N["Nginx<br/>ServiceAccount: service-resume"]
     N -->|"readOnly"| V["PVC resume-content · 1 GiB<br/>RBD · ext4"]
     V --> C["Ceph resume-pool<br/>Worker 1 · 복제본 1"]
+    P --> C
     G -->|"/argocd"| A["Argo CD"]
     A -. OIDC .-> K
     A -->|"GitOps 동기화"| N
@@ -73,20 +75,20 @@ HTTPS는 Gateway에서 종료한다. Gateway 뒤 서비스 통신은 내부 HTTP
 
 ## 설치와 운영 명령
 
-Windows PowerShell에서 실행한다. 전체 준비 순서는 `deploy` → `platform` → `resume`이다.
+Windows PowerShell에서 실행한다. 전체 준비 순서는 `deploy` → `storage` → `platform` → `resume`이다. PG도 Ceph를 사용하므로 `storage`를 먼저 실행한다. 기존 PG의 이전 절차는 [PostgreSQL Ceph 가이드](postgres-ceph.md)를 따른다.
 
 ```powershell
 $lab = '\\wsl.localhost\Ubuntu\home\yjkim\work\opensourceconsulting_interview\vagrant\lab.ps1'
 # 이미 설치된 VM 부팅
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab up
-# Kubernetes와 platform이 준비된 뒤 이력서·Ceph 설치 및 전체 검증
+# Kubernetes·Ceph·platform이 준비된 뒤 이력서·모니터링 설치 및 전체 검증
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab resume
 # 상태 확인 / 정상 종료
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab status
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab halt
 ```
 
-`resume`은 빈 20 GiB 전용 디스크의 크기·VirtualBox serial·by-id 경로·서명을 확인하고 Rook에 전달한다. 재실행에서는 저장한 디스크 식별자와 기존 BlueStore 서명을 검사하며 포맷하지 않는다. 기존 HTML이 새 원본과 다르면 임의로 덮어쓰지 않고 실패한다. Rook·CSI 공식 Helm chart는 버전과 SHA256을 고정하고 렌더링한 manifest를 적용한다. Helm release로 관리하는 구성은 아니므로 `helm list`에 나타나지 않는다.
+`storage`와 `resume`은 빈 20 GiB 전용 디스크의 크기·VirtualBox serial·by-id 경로·서명을 확인하고 Rook에 전달한다. 재실행에서는 저장한 디스크 식별자와 기존 BlueStore 서명을 검사하며 포맷하지 않는다. 기존 HTML이 새 원본과 다르면 임의로 덮어쓰지 않고 실패한다. Rook·CSI 공식 Helm chart는 버전과 SHA256을 고정하고 렌더링한 manifest를 적용한다. Helm release로 관리하는 구성은 아니므로 `helm list`에 나타나지 않는다.
 
 단계별로 namespace·비밀값 → Keycloak client/그룹 → Rook/CSI → CephCluster/Pool/StorageClass → PVC와 최초 파일 복사 → Argo CD Application → 검증 → PC 접속 정보 내보내기를 실행한다. Secret은 Bastion에서 생성하며 Git에 넣지 않는다.
 

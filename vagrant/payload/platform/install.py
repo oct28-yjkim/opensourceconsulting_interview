@@ -119,12 +119,17 @@ def make_secret(name, namespace, values, secret_type='Opaque', labels=None):
             'data': {k: base64.b64encode(v.encode()).decode() for k, v in values.items()}}
 
 
-def prepare_disk():
-    ssh = ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-           '-o', 'ConnectTimeout=15', '-i', str(pathlib.Path.home() / '.ssh/interview-lab'),
-           f'vagrant@{LAB["nodes"]["worker2"]["ip"]}',
-           f'sudo python3 - {LAB["nodes"]["worker2"]["data_disk_gb"]}']
-    command(ssh, (ROOT / 'prepare-storage.py').read_text())
+def assert_postgres_storage():
+    storage = kubectl('get','storageclass','rook-resume-rbd','--ignore-not-found','-o','json',capture=True)
+    if not storage.strip():
+        raise RuntimeError('Ceph storage is required: run lab.ps1 storage before platform')
+    assert json.loads(storage)['provisioner']=='rook-ceph.rbd.csi.ceph.com'
+    existing=kubectl('-n','keycloak','get','statefulset','postgres','--ignore-not-found','-o','json',capture=True)
+    if existing.strip():
+        pod=json.loads(existing)['spec']['template']['spec']
+        claim=next(v for v in pod['volumes'] if v['name']=='data')['persistentVolumeClaim']['claimName']
+        if claim!='postgres-data-ceph':
+            raise RuntimeError('Existing PostgreSQL uses another PVC; run lab.ps1 pg-ceph to migrate safely')
 
 
 def install_argocd(credentials):
@@ -286,9 +291,9 @@ def configure_keycloak(credentials):
 
 
 def main():
+    assert_postgres_storage()
     credentials = ensure_state()
     ensure_certificates()
-    prepare_disk()
     apply([{'apiVersion': 'v1', 'kind': 'Namespace', 'metadata': {'name': name,
             'labels': {'lab.interview/web-exposed': 'true', 'app.kubernetes.io/managed-by': 'interview-lab'}}}
            for name in ['platform-gateway', 'keycloak', 'argocd']])

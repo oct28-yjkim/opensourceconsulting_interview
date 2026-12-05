@@ -43,7 +43,27 @@ class LoginForm(HTMLParser):
             self.active = False
 
 
+def verify_postgres_storage():
+    def resource(kind, name, namespace=True):
+        args = ['-n', 'keycloak'] if namespace else []
+        return json.loads(install.kubectl(*args, 'get', kind, name, '-o', 'json', capture=True))
+
+    for obj in [resource('statefulset', 'postgres'), resource('pod', 'postgres-0')]:
+        spec = obj['spec']['template']['spec'] if 'template' in obj['spec'] else obj['spec']
+        volume = next(v for v in spec['volumes'] if v['name'] == 'data')
+        assert volume['persistentVolumeClaim']['claimName'] == 'postgres-data-ceph'
+    pvc = resource('pvc', 'postgres-data-ceph')
+    assert pvc['status']['phase'] == 'Bound'
+    assert pvc['spec']['storageClassName'] == 'rook-resume-rbd'
+    assert pvc['status']['capacity']['storage'] == '4Gi'
+    pv = resource('pv', pvc['spec']['volumeName'], namespace=False)
+    assert pv['spec']['csi']['driver'] == 'rook-ceph.rbd.csi.ceph.com'
+    assert pv['spec']['persistentVolumeReclaimPolicy'] == 'Retain'
+    print('PASS PostgreSQL Pod -> Ceph RBD PVC (4Gi, Retain)', flush=True)
+
+
 def main():
+    verify_postgres_storage()
     credentials = json.loads((install.STATE / 'secrets.json').read_text())
     ca = ssl.create_default_context(cafile=str(install.STATE / 'ca.crt'))
     for path in ['/argocd/', '/auth/admin/master/console/']:

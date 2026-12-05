@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('check','stage','validate','up','cluster','smoke','deploy','platform','resume','resume-publish','monitoring','status','ssh','halt','destroy')]
+    [ValidateSet('check','stage','validate','up','cluster','smoke','deploy','storage','platform','pg-ceph','resume','resume-publish','monitoring','status','ssh','halt','destroy')]
     [string]$Action = 'check',
     [string]$Machine = 'bastion',
     [string]$RuntimePath = (Join-Path $env:LOCALAPPDATA 'InterviewLab\vagrant')
@@ -176,6 +176,16 @@ switch ($Action) {
     'cluster' { Assert-Provider; Stage-Lab; Install-Cluster }
     'smoke' { Assert-Runtime; Test-Gateway }
     'platform' { Assert-Provider; Stage-Lab; Install-Platform }
+    'storage' {
+        Assert-Provider; Stage-Lab
+        Invoke-Vagrant @('provision','bastion')
+        Invoke-Vagrant @('ssh','bastion','-c','/opt/interview/.venv/bin/python /opt/interview/resume/install.py --storage-only')
+    }
+    'pg-ceph' {
+        Assert-Provider; Stage-Lab
+        Invoke-Vagrant @('provision','bastion')
+        Invoke-Vagrant @('ssh','bastion','-c','/opt/interview/.venv/bin/python /opt/interview/platform/migrate-postgres-ceph.py')
+    }
     'resume' { Assert-Provider; Stage-Lab; Install-Resume }
     'monitoring' {
         Assert-Provider; Stage-Lab

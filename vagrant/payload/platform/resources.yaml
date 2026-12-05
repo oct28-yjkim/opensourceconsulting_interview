@@ -1,35 +1,9 @@
-apiVersion: storage.k8s.io/v1
-kind: StorageClass
-metadata:
-  name: interview-local
-provisioner: kubernetes.io/no-provisioner
-volumeBindingMode: WaitForFirstConsumer
-reclaimPolicy: Retain
----
-apiVersion: v1
-kind: PersistentVolume
-metadata:
-  name: interview-keycloak-postgres
-spec:
-  capacity: {storage: 4Gi}
-  volumeMode: Filesystem
-  accessModes: [ReadWriteOnce]
-  persistentVolumeReclaimPolicy: Retain
-  storageClassName: interview-local
-  local: {path: /var/lib/interview-postgres/data}
-  nodeAffinity:
-    required:
-      nodeSelectorTerms:
-        - matchExpressions:
-            - {key: kubernetes.io/hostname, operator: In, values: [worker2]}
----
 apiVersion: v1
 kind: PersistentVolumeClaim
-metadata: {name: postgres-data, namespace: keycloak}
+metadata: {name: postgres-data-ceph, namespace: keycloak}
 spec:
   accessModes: [ReadWriteOnce]
-  storageClassName: interview-local
-  volumeName: interview-keycloak-postgres
+  storageClassName: rook-resume-rbd
   resources: {requests: {storage: 4Gi}}
 ---
 apiVersion: v1
@@ -92,7 +66,7 @@ spec:
             - {name: data, mountPath: /var/lib/postgresql/data}
             - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
       volumes:
-        - {name: data, persistentVolumeClaim: {claimName: postgres-data}}
+        - {name: data, persistentVolumeClaim: {claimName: postgres-data-ceph}}
         - {name: init, configMap: {name: postgres-init, defaultMode: 365}}
 ---
 apiVersion: networking.k8s.io/v1
