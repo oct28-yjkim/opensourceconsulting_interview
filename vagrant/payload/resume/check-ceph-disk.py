@@ -12,16 +12,22 @@ def run(*args):
 
 assert os.geteuid() == 0 and run('hostname') == 'worker1'
 size = int(sys.argv[1]) * 1024**3
+volume_id = sys.argv[2] if len(sys.argv) > 2 else None
+if volume_id:
+    import re
+    assert re.fullmatch(r'vol-[a-f0-9]{17}', volume_id), 'Invalid EBS volume ID'
 disks = json.loads(run('lsblk', '-J', '-b', '-o',
                       'PATH,SIZE,TYPE,FSTYPE,MOUNTPOINTS,SERIAL'))['blockdevices']
-candidates = [d for d in disks if d['type'] == 'disk' and int(d['size']) == size]
+candidates = [d for d in disks if d['type'] == 'disk' and int(d['size']) == size
+              and (not volume_id or d.get('serial', '').strip() == volume_id.replace('-', ''))]
 assert len(candidates) == 1, 'Expected exactly one dedicated Ceph disk'
 disk = candidates[0]
-assert disk.get('serial', '').startswith('VB')
+assert disk.get('serial', '').startswith('vol' if volume_id else 'VB')
 assert not disk.get('children'), 'Refusing a partitioned disk'
 assert not any(disk.get('mountpoints', [])), 'Refusing a mounted disk'
 device = pathlib.Path(disk['path']).resolve()
-aliases = [p for p in pathlib.Path('/dev/disk/by-id').glob('ata-VBOX_HARDDISK_*')
+pattern = 'nvme-Amazon_Elastic_Block_Store_' + volume_id.replace('-', '') if volume_id else 'ata-VBOX_HARDDISK_*'
+aliases = [p for p in pathlib.Path('/dev/disk/by-id').glob(pattern)
            if p.resolve() == device]
 assert len(aliases) == 1
 identity = {'path': str(aliases[0]), 'serial': disk['serial'], 'size_bytes': size}

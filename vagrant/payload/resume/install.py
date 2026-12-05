@@ -8,7 +8,7 @@ import secrets
 import yaml
 from common import ROOT, p, wait_json, verify_stage
 
-BRANCH = 'codex/vagrant-lab'
+BRANCH = p.CONFIG.get('git_revision', 'codex/vagrant-lab')
 STATE = p.STATE / 'resume'
 
 
@@ -110,6 +110,10 @@ def seed_content(replace=False):
 
 
 def application():
+    source={'repoURL':p.CONFIG['repository'],'targetRevision':BRANCH,
+            'path':p.CONFIG.get('gitops_path','gitops/vagrant/resume')}
+    if p.CONFIG.get('gitops_patches'):
+        source['kustomize']={'patches':p.CONFIG['gitops_patches']}
     p.apply({'apiVersion':'argoproj.io/v1alpha1','kind':'AppProject',
       'metadata':{'name':'resume','namespace':'argocd'},'spec':{
         'sourceRepos':[p.CONFIG['repository']],
@@ -121,8 +125,7 @@ def application():
           ('cilium.io','CiliumNetworkPolicy'),('gateway.networking.k8s.io','HTTPRoute')]]}})
     p.apply({'apiVersion':'argoproj.io/v1alpha1','kind':'Application',
       'metadata':{'name':'resume','namespace':'argocd'},'spec':{
-        'project':'resume','source':{'repoURL':p.CONFIG['repository'],'targetRevision':BRANCH,
-                                   'path':'gitops/vagrant/resume'},
+        'project':'resume','source':source,
         'destination':{'server':'https://kubernetes.default.svc','namespace':'resume'},
         'syncPolicy':{'automated':{'prune':True,'selfHeal':True},
                       'syncOptions':['ApplyOutOfSyncOnly=true'],
@@ -137,7 +140,7 @@ def export_access(data):
     dashboard=json.loads(p.kubectl('-n','rook-ceph','get','secret','rook-ceph-dashboard-password','-o','json',capture=True))
     access.update({'resume_url':p.BASE+'/',
                    'resume_viewer':{'username':'viewer','password':data['viewer_password']},
-                   'ceph_dashboard_url':p.BASE+'/ceph-dashboard/',
+                   'ceph_dashboard_url':p.CONFIG.get('ceph_dashboard_url',p.BASE+'/ceph-dashboard')+'/',
                    'ceph_admin':{'username':'admin','password':base64.b64decode(dashboard['data']['password']).decode()}})
     p.private_write(p.STATE/'web-access.json',json.dumps(access,indent=2)+'\n')
     print('Resume: '+access['resume_url'],flush=True)

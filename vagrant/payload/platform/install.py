@@ -1,5 +1,6 @@
 """Bootstrap the local web platform. Run with /opt/interview/.venv/bin/python."""
 import base64
+import atexit
 import datetime as dt
 import hashlib
 import ipaddress
@@ -8,6 +9,7 @@ import os
 import pathlib
 import secrets
 import ssl
+import socket
 import subprocess
 import time
 import urllib.error
@@ -28,8 +30,29 @@ KUBECTL = str(pathlib.Path.home() / '.local/bin/kubectl')
 CONFIG = yaml.safe_load((ROOT / 'config.yaml').read_text())
 LAB = json.loads((PAYLOAD / 'lab.json').read_text())
 EDGE = LAB['nodes']['worker1']['ip']
-BASE = f'https://{EDGE}:{CONFIG["gateway_port"]}'
+BASE = CONFIG.get('public_url', f'https://{EDGE}:{CONFIG["gateway_port"]}')
 REALM = CONFIG['realm']
+_FORWARDS = {}
+
+
+def ensure_port_forward(namespace, service, local_port, target_port):
+    if local_port in _FORWARDS and _FORWARDS[local_port].poll() is None:
+        return
+    process = subprocess.Popen([KUBECTL, '-n', namespace, 'port-forward', service,
+        f'{local_port}:{target_port}', '--address=127.0.0.1'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    _FORWARDS[local_port] = process
+    atexit.register(process.terminate)
+    for _ in range(100):
+        time.sleep(0.2)
+        if process.poll() is not None:
+            raise RuntimeError(f'Management port-forward failed: {namespace}/{service}')
+        try:
+            with socket.create_connection(('127.0.0.1', local_port), timeout=0.2):
+                return
+        except OSError:
+            pass
+    process.terminate()
+    raise RuntimeError('Management port-forward did not become ready')
 
 
 def command(args, data=None, capture=False):
@@ -75,6 +98,15 @@ def ensure_state():
 
 
 def ensure_certificates():
+    if CONFIG.get('tls_mode') == 'public':
+        secret = json.loads(kubectl('-n', 'platform-gateway', 'get', 'secret', 'platform-tls', '-o', 'json', capture=True))
+        for field, filename in [('tls.crt', 'gateway.crt'), ('tls.key', 'gateway.key')]:
+            private_write(STATE / filename, base64.b64decode(secret['data'][field]).decode())
+        certificate = x509.load_pem_x509_certificate((STATE / 'gateway.crt').read_bytes())
+        assert certificate.not_valid_after_utc > dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1)
+        assert x509.IPAddress(ipaddress.ip_address(urllib.parse.urlsplit(BASE).hostname)) in certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+        (STATE / 'ca.crt').write_bytes(pathlib.Path(ssl.get_default_verify_paths().cafile).read_bytes())
+        return
     cert_path = STATE / 'gateway.crt'
     if cert_path.exists():
         cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
@@ -205,13 +237,19 @@ def install_argocd(credentials):
 
 def http(path, method='GET', body=None, token=None, form=False):
     headers = {}
+    base = BASE
+    if path.startswith('/auth/') and CONFIG.get('keycloak_admin_url'):
+        ensure_port_forward('keycloak', 'svc/keycloak', 18081, 8080)
+        base = CONFIG['keycloak_admin_url']
+        headers.update({'X-Forwarded-Proto': 'https', 'X-Forwarded-Host': urllib.parse.urlsplit(BASE).netloc,
+                        'X-Forwarded-Port': str(CONFIG['gateway_port'])})
     if token:
         headers['Authorization'] = 'Bearer ' + token
     data = None
     if body is not None:
         headers['Content-Type'] = 'application/x-www-form-urlencoded' if form else 'application/json'
         data = urllib.parse.urlencode(body).encode() if form else json.dumps(body).encode()
-    request = urllib.request.Request(BASE + path, data=data, method=method, headers=headers)
+    request = urllib.request.Request(base + path, data=data, method=method, headers=headers)
     with urllib.request.urlopen(request, context=ssl.create_default_context(cafile=str(STATE / 'ca.crt')),
                                 timeout=30) as response:
         raw = response.read()
@@ -308,10 +346,45 @@ def main():
                        'BASE_URL': BASE, 'EDGE_IP': EDGE}.items():
         text = text.replace('__' + key + '__', value)
     objects = list(yaml.safe_load_all(text))
+    if LAB.get('environment') == 'aws':
+        for obj in objects:
+            if obj['kind'] == 'Gateway':
+                obj['spec']['listeners'][0]['port'] = CONFIG['gateway_port']
+            if obj['kind'] == 'HTTPRoute' and obj['metadata']['name'] == 'keycloak':
+                rule = obj['spec']['rules'][0]
+                rule['matches'] = [{'path': {'type': 'PathPrefix', 'value': path}} for path in
+                    [f'/auth/realms/{REALM}', '/auth/resources', '/auth/js']]
+                values = {'X-Forwarded-Host': urllib.parse.urlsplit(BASE).netloc,
+                          'X-Forwarded-Port': str(CONFIG['gateway_port'])}
+                for header in rule['filters'][0]['requestHeaderModifier']['set']:
+                    if header['name'] in values:
+                        header['value'] = values[header['name']]
+            if obj['kind'] == 'Deployment' and obj['metadata']['name'] == 'keycloak':
+                env = obj['spec']['template']['spec']['containers'][0]['env']
+                for item in env:
+                    if item['name'] == 'KC_PROXY_TRUSTED_ADDRESSES':
+                        item['value'] += ',127.0.0.1/32'
+                env.append({'name': 'KC_HOSTNAME_ADMIN', 'value': CONFIG['keycloak_admin_url'] + '/auth'})
+    migration = STATE / 'migration/keycloak.dump'
+    restore = migration.exists() and not (STATE / 'migration/restored').exists()
+    if restore:
+        for obj in objects:
+            if obj['kind'] == 'Deployment' and obj['metadata']['name'] == 'keycloak':
+                obj['spec']['replicas'] = 0
     # Start storage and identity while Argo CD's image is downloaded on worker1.
     apply(objects)
     install_argocd(credentials)
     kubectl('-n', 'keycloak', 'rollout', 'status', 'statefulset/postgres', '--timeout=600s')
+    if restore:
+        result = subprocess.run([KUBECTL, '-n', 'keycloak', 'exec', '-i', 'postgres-0', '--',
+            'pg_restore', '--clean', '--if-exists', '--no-owner', '--exit-on-error',
+            '-U', 'keycloak', '-d', 'keycloak'], input=migration.read_bytes(), capture_output=True)
+        private_write(STATE / 'migration/restore.log', result.stderr.decode(errors='replace'))
+        if result.returncode:
+            raise RuntimeError('PostgreSQL logical restore failed; inspect the private migration log')
+        private_write(STATE / 'migration/restored', dt.datetime.now(dt.timezone.utc).isoformat() + '\n')
+        kubectl('-n', 'keycloak', 'scale', 'deployment/keycloak', '--replicas=1')
+        print('PostgreSQL logical backup restored before starting Keycloak.', flush=True)
     kubectl('-n', 'keycloak', 'rollout', 'status', 'deployment/keycloak', '--timeout=900s')
     kubectl('-n', 'platform-gateway', 'wait', 'gateway/platform', '--for=condition=Programmed', '--timeout=180s')
     for attempt in range(30):
@@ -327,7 +400,7 @@ def main():
                        ('deployment', 'argocd-repo-server'), ('deployment', 'argocd-server')]:
         kubectl('-n', 'argocd', 'rollout', 'status', f'{kind}/{name}', '--timeout=600s')
     access = json.loads((STATE / 'web-access.json').read_text()) if (STATE / 'web-access.json').exists() else {}
-    access.update({'argocd_url': BASE + '/argocd/', 'keycloak_admin_url': BASE + '/auth/admin/master/console/',
+    access.update({'argocd_url': BASE + '/argocd/', 'keycloak_admin_url': CONFIG.get('keycloak_admin_url', BASE) + '/auth/admin/master/console/',
               'argocd_local': {'username': 'admin', 'password': credentials['argocd_admin_password']},
               'keycloak_admin': {'username': 'lab-admin', 'password': credentials['keycloak_admin_password']},
               'argocd_keycloak_login': {'username': 'operator', 'password': credentials['operator_password']}})

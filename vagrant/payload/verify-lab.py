@@ -8,12 +8,15 @@ import sys
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent
+LAB = json.loads((ROOT / 'lab.json').read_text()) if (ROOT / 'lab.json').exists() else {}
 KUBECTL = str(pathlib.Path.home() / '.local/bin/kubectl')
 STAGES = ('cluster', 'storage', 'platform', 'resume', 'monitoring')
 EXPECTED_CEPH_WARNINGS = {
     'POOL_NO_REDUNDANCY', 'AUTH_INSECURE_CLIENT_KEY_TYPE',
     'AUTH_INSECURE_KEYS_ALLOWED', 'AUTH_INSECURE_KEYS_CREATABLE',
 }
+if LAB.get('environment') == 'aws':
+    EXPECTED_CEPH_WARNINGS = set(LAB.get('expected_ceph_warnings', ['POOL_NO_REDUNDANCY']))
 
 
 class CheckFailed(RuntimeError):
@@ -135,7 +138,8 @@ def platform():
             'HTTPS Gateway is not programmed')
     route('keycloak', 'keycloak')
     route('argocd', 'argocd')
-    route('rook-ceph', 'ceph-dashboard')
+    if LAB.get('public_management') is not False:
+        route('rook-ceph', 'ceph-dashboard')
 
 
 def resume():

@@ -66,7 +66,8 @@ def main():
     verify_postgres_storage()
     credentials = json.loads((install.STATE / 'secrets.json').read_text())
     ca = ssl.create_default_context(cafile=str(install.STATE / 'ca.crt'))
-    for path in ['/argocd/', '/auth/admin/master/console/']:
+    paths=['/argocd/'] if install.LAB.get('environment')=='aws' else ['/argocd/', '/auth/admin/master/console/']
+    for path in paths:
         with wait_for_response(lambda: urllib.request.urlopen(
                 install.BASE + path, context=ca, timeout=30)) as response:
             assert response.status == 200 and '<html' in response.read().decode().lower()

@@ -24,3 +24,16 @@ gitops/rendered/
 *.vdi
 *.vmdk
 *.box
+
+.tools/
+.cache/
+.venv/
+infra/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+inventory/aws/hosts.yaml
+
+*.tfvars.json

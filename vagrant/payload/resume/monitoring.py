@@ -35,7 +35,9 @@ def api(path,token=None,method='GET',body=None):
         headers['Authorization']='Bearer '+token
     if body is not None:
         headers['Content-Type']='application/json'
-    req=urllib.request.Request(p.BASE+'/ceph-dashboard'+path,method=method,headers=headers,
+    if p.CONFIG.get('ceph_dashboard_url'):
+        p.ensure_port_forward('rook-ceph','svc/rook-ceph-mgr-dashboard',17000,7000)
+    req=urllib.request.Request(p.CONFIG.get('ceph_dashboard_url',p.BASE+'/ceph-dashboard')+path,method=method,headers=headers,
         data=json.dumps(body).encode() if body is not None else None)
     context=ssl.create_default_context(cafile=str(p.STATE/'ca.crt'))
     with urllib.request.urlopen(req,context=context,timeout=30) as response:

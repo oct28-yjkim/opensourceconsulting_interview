@@ -15,9 +15,10 @@ STATE = p.STATE / 'resume'
 
 
 def storage():
-    disk = p.command(ssh('worker1') + [f'sudo python3 - {p.LAB["nodes"]["worker1"]["data_disk_gb"]}'],
+    volume_arg = (' ' + p.LAB['ceph_volume_id']) if p.LAB.get('environment') == 'aws' else ''
+    disk = p.command(ssh('worker1') + [f'sudo python3 - {p.LAB["nodes"]["worker1"]["data_disk_gb"]}' + volume_arg],
                      (ROOT/'check-ceph-disk.py').read_text(), capture=True).strip()
-    assert disk.startswith('/dev/disk/by-id/ata-VBOX_HARDDISK_VB')
+    assert disk.startswith('/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_' if volume_arg else '/dev/disk/by-id/ata-VBOX_HARDDISK_VB')
     for node in ['worker1', 'worker2']:
         p.command(ssh(node) + ['sudo modprobe rbd'])
     helm = pathlib.Path.home()/'.local/bin/helm'
@@ -65,7 +66,10 @@ def storage():
     p.apply(output)
     p.kubectl('-n', 'rook-ceph', 'rollout', 'status', 'deployment/rook-ceph-operator', '--timeout=600s')
     text = (ROOT/'ceph.yaml').read_text().replace('__CEPH_DISK__', disk)
-    p.apply(list(yaml.safe_load_all(text)))
+    objects = list(yaml.safe_load_all(text))
+    if p.LAB.get('public_management') is False:
+        objects = [o for o in objects if o['kind'] != 'HTTPRoute']
+    p.apply(objects)
     wait_json(['-n','rook-ceph','get','cephcluster','rook-ceph'],
               lambda v: v.get('status',{}).get('phase')=='Ready', 'Ceph cluster', 1200)
     wait_json(['-n','rook-ceph','get','cephblockpool','resume-pool'],

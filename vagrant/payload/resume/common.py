@@ -17,8 +17,8 @@ def verify_stage(stage, wait_seconds=60):
 
 def ssh(node):
     return ['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
-            '-o', 'ConnectTimeout=15', '-i', str(pathlib.Path.home() / '.ssh/interview-lab'),
-            'vagrant@' + p.LAB['nodes'][node]['ip']]
+            '-o', 'ConnectTimeout=15', '-i', p.LAB.get('ssh_key', str(pathlib.Path.home() / '.ssh/interview-lab')),
+            p.LAB.get('ssh_user', 'vagrant') + '@' + p.LAB['nodes'][node]['ip']]
 
 
 def wait_json(args, predicate, description, seconds=900):

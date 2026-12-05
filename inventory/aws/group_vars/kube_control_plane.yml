@@ -1,0 +1,7 @@
+---
+kube_reserved:
+  cpu: 100m
+  memory: 256Mi
+system_reserved:
+  cpu: 100m
+  memory: 256Mi

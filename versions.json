@@ -1,0 +1,18 @@
+{
+  "terraform": "1.14.0",
+  "aws_provider": "6.25.0",
+  "kubespray": "v2.32.0",
+  "kubernetes": "v1.36.4",
+  "cilium": "1.20.2",
+  "gateway_api": "1.6.2",
+  "argocd": "v3.6.4",
+  "rook": "v1.21.3",
+  "ceph": "v20.2.4",
+  "keycloak": "26.8.2",
+  "postgres": "17.12-bookworm",
+  "oauth2_proxy": "v7.15.6",
+  "prometheus": "v3.16.0",
+  "nginx": "1.28.0-alpine",
+  "certbot": "v5.4.0",
+  "helm": "v3.19.2"
+}

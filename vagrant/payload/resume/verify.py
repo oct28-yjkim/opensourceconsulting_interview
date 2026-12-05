@@ -154,9 +154,12 @@ def main():
     assert cluster['status']['phase']=='Ready'
     pvc=json.loads(p.kubectl('-n','resume','get','pvc','resume-content','-o','json',capture=True))
     assert pvc['status']['phase']=='Bound' and pvc['spec']['storageClassName']=='rook-resume-rbd'
-    with browser().open(p.BASE+'/ceph-dashboard/',timeout=30) as response:
+    dashboard_base=p.CONFIG.get('ceph_dashboard_url',p.BASE+'/ceph-dashboard')
+    if p.CONFIG.get('ceph_dashboard_url'):
+        p.ensure_port_forward('rook-ceph','svc/rook-ceph-mgr-dashboard',17000,7000)
+    with browser().open(dashboard_base+'/',timeout=30) as response:
         assert response.status==200
-    request=urllib.request.Request(p.BASE+'/ceph-dashboard/api/auth',
+    request=urllib.request.Request(dashboard_base+'/api/auth',
         data=json.dumps(access['ceph_admin']).encode(),
         headers={'Content-Type':'application/json','Accept':'application/vnd.ceph.api.v1.0+json'})
     with browser().open(request,timeout=30) as response:
