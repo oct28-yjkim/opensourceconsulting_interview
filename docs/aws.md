@@ -37,7 +37,9 @@ aws sts get-caller-identity
 
 `apply`부터 AWS 비용이 발생합니다. 검토한 저장 계획만 적용하며 EC2 상태 검사 완료까지 기다립니다. 만료일 태그는 자동 삭제 예약이 아닙니다.
 
-## 3. Kubernetes와 Bastion 준비
+## 3. 주소 확정과 Kubernetes·Bastion 준비
+
+`.local/aws/terraform-output.json`의 worker1 공인 IP를 `environments/aws/values.yaml`의 `baseURL`에 `https://공인IP`로 반영합니다. `edgeIP`는 worker1 사설 IP입니다. `runtime`은 이 주소가 실제 EIP와 같은지 검사하므로 먼저 수정합니다.
 
 ```bash
 ./scripts/lab.sh aws cluster
@@ -50,9 +52,9 @@ aws sts get-caller-identity
 
 완료 기준: `cp1`, `worker1`, `worker2`가 `Ready`이고 Cilium이 정상입니다.
 
-## 4. 주소 확정과 자동 앱 배포
+## 4. 자동 앱 배포
 
-`.local/aws/terraform-output.json`의 worker1 공인 IP를 확인하고 `environments/aws/values.yaml`의 `baseURL`을 `https://공인IP`로 수정합니다. `edgeIP`는 worker1 사설 IP입니다. 현재 기본값은 `https://52.79.136.74`입니다.
+3단계에서 수정한 AWS 주소를 Git에 게시한 다음 bootstrap합니다. Argo CD는 main의 values를 읽습니다.
 
 ```bash
 git add environments/aws/values.yaml
@@ -114,3 +116,20 @@ git push origin main
 ```
 
 설치 로그는 `.local/aws`에 있습니다. `cluster-install.log`는 Kubespray, `runtime-bootstrap.log`는 Bastion 준비 로그입니다. 앱 오류는 Bastion에서 `kubectl -n argocd get applications`와 실패한 Hook의 로그를 확인합니다. `recover-cni`는 API가 정상이고 Cilium이 없는 초기 설치 실패용입니다. `maintenance worker1|worker2`는 drain·재부팅을 수행하므로 일반 상태 확인에 사용하지 않습니다.
+
+## 기존 실습 전체를 삭제하고 재설치
+
+EC2와 Ceph 데이터를 모두 재생성하기로 결정한 경우에만 실행한다. Git 저장소·로컬 SSH 키·개인 원본 파일은 삭제하지 않는다. 현재 계정은 보존한 Terraform 입력의 `aws_account_id`와 같아야 한다.
+
+```bash
+bash environments/aws/scripts/rebuild.sh backup
+bash environments/aws/scripts/rebuild.sh plan-destroy --approved-rebuild
+# .local/aws/rebuild-destroy-plan.log 및 rebuild-destroy-review.json의 대상을 확인한다.
+bash environments/aws/scripts/rebuild.sh apply-destroy --approved-rebuild
+```
+
+`backup`은 현재 AWS DB를 임시 DB에 복원해 계정·클라이언트·비밀번호 해시를 비교한 뒤 임시 DB를 지운다. DB dump, 이력서 HTML/PDF, Bastion의 비공개 web state, worker1의 ACME state를 `.local/aws/backups/시각/`에 내려받고 파일 해시를 검증한다. 이 폴더는 비밀번호·개인키를 포함하므로 Git에 넣지 않는다. AWS API 자격 증명은 백업에 포함하지 않는다.
+
+삭제 계획은 현재 state의 자원과 정확히 일치하는지 검사한다. 데이터 EBS의 삭제 보호는 계획 작성 중에만 임시 override하고 원본 `prevent_destroy=true`는 유지한다. 적용은 검증된 백업과 state/계획 해시가 일치할 때만 가능하다. 기존 EC2를 정상 종료한 뒤 저장한 삭제 계획을 적용한다.
+
+삭제 완료 후 이 문서의 1~4단계를 다시 실행한다. 기존 `known_hosts`는 백업하고 새 EC2의 호스트 키로 다시 수집해야 한다. 새 EIP를 values에 반영하고 push한 다음 bootstrap한다. 먼저 빈 Ceph의 샘플로 검증한 뒤 보존한 개인 콘텐츠를 `publish`한다. 옛 로그인 정보는 백업으로 남으며, DB/Secret을 복원하지 않은 신규 설치는 새 비밀번호를 생성한다. `access`로 새 정보를 내려받는다.

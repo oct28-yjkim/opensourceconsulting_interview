@@ -29,7 +29,7 @@ case "${1:-help}" in
   certificates-renew-test) run_python /opt/interview/aws/certificates.py --force-renewal ;;
   bootstrap|platform)
     run_python /opt/interview/platform/install.py
-    run_python /opt/interview/verify-lab.py --stage all --deep
+    run_python /opt/interview/verify-lab.py --stage all --deep --wait 600
     ;;
   resume-publish) run_python /opt/interview/resume/publish.py --replace ;;
   monitoring) run_python /opt/interview/resume/monitoring.py --verify-only ;;

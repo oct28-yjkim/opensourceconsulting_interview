@@ -1,6 +1,6 @@
 # 이 환경의 주소·노출·TLS 차이. 세 GitOps 차트와 bootstrap이 함께 읽는다.
 environment: aws
-baseURL: https://52.79.136.74
+baseURL: https://15.164.106.100
 edgeIP: 10.42.10.11
 gatewayPort: 443
 publicManagement: false
