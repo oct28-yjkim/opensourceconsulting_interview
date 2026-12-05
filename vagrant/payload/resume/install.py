@@ -1,17 +1,17 @@
 """Configure website identity/content and let Argo CD deploy the application."""
 import base64
-import hashlib
 import json
 import os
 import secrets
 
 import yaml
-from common import ROOT, p, wait_json, verify_stage
+from common import ROOT, p, wait_json
 
 BRANCH = 'codex/vagrant-lab'
 STATE = p.STATE / 'resume'
 
 
+# 이력서 로그인용 비밀번호·클라이언트 키·쿠키 서명 키를 한 번만 만든다.
 def credentials():
     os.umask(0o077)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -27,6 +27,7 @@ def credentials():
     return data
 
 
+# resume-web OIDC 클라이언트를 만들고 viewer·operator에게 열람 그룹을 부여한다.
 def identity(data):
     admin = json.loads((p.STATE/'secrets.json').read_text())
     token = p.login('lab-admin', admin['keycloak_admin_password'])
@@ -67,48 +68,18 @@ def identity(data):
     print('Resume OIDC client and viewer role configured.',flush=True)
 
 
-def seed_content(replace=False):
+# Ceph PVC를 준비한 다음 HTML·PDF를 올린다. 기존 파일은 자동 교체하지 않는다.
+def seed_content():
     resources=list(yaml.safe_load_all((ROOT/'gitops/resources.yaml').read_text()))
     pvc=next(o for o in resources if o['kind']=='PersistentVolumeClaim')
     pvc['metadata']['namespace']='resume'
     p.apply(pvc)
     wait_json(['-n','resume','get','pvc','resume-content'],lambda v:v.get('status',{}).get('phase')=='Bound','Ceph PVC')
-    from pdf_content import publish_pdf
-    publish_pdf(replace=replace)
-    content=(ROOT/'content/index.html').read_text()
-    digest=hashlib.sha256(content.encode()).hexdigest()
-    name='resume-content-seed-'+digest[:10]+'-'+secrets.token_hex(3)
-    if replace:
-        old=p.kubectl('-n','resume','exec','deployment/resume-web','--','cat',
-                      '/usr/share/nginx/html/index.html',capture=True)
-        old_digest=hashlib.sha256(old.encode()).hexdigest()
-        p.private_write(STATE/('backup-'+old_digest+'.html'),old)
-    p.apply({'apiVersion':'v1','kind':'ConfigMap','metadata':{'name':'resume-content-seed','namespace':'resume'},
-             'data':{'index.html':content}})
-    job={'apiVersion':'batch/v1','kind':'Job','metadata':{'name':name,'namespace':'resume'},
-         'spec':{'backoffLimit':0,'activeDeadlineSeconds':240,'ttlSecondsAfterFinished':3600,'template':{'spec':{
-            'restartPolicy':'Never','automountServiceAccountToken':False,
-            'nodeSelector':{'kubernetes.io/hostname':'worker2'},
-            'securityContext':{'runAsNonRoot':True,'runAsUser':101,'runAsGroup':101,'fsGroup':101,
-                               'seccompProfile':{'type':'RuntimeDefault'}},
-            'containers':[{'name':'copy','image':'busybox:1.37.0','command':['sh','-ec',
-              ('if [ -f /target/index.html ]; then cmp /source/index.html /target/index.html; '
-              'else cp /source/index.html /target/.index.tmp; chmod 0444 /target/.index.tmp; '
-              'mv /target/.index.tmp /target/index.html; fi; sha256sum /target/index.html') if not replace else
-              'cp /source/index.html /target/.index.tmp; chmod 0444 /target/.index.tmp; '
-              'mv /target/.index.tmp /target/index.html; sha256sum /target/index.html'],
-              'securityContext':{'allowPrivilegeEscalation':False,'readOnlyRootFilesystem':True,'capabilities':{'drop':['ALL']}},
-              'resources':{'requests':{'cpu':'10m','memory':'16Mi'},'limits':{'memory':'64Mi'}},
-              'volumeMounts':[{'name':'content','mountPath':'/target'},
-                              {'name':'source','mountPath':'/source','readOnly':True}]}],
-            'volumes':[{'name':'content','persistentVolumeClaim':{'claimName':'resume-content'}},
-                       {'name':'source','configMap':{'name':'resume-content-seed'}}]}}}}
-    p.apply(job)
-    p.kubectl('-n','resume','wait','job/'+name,'--for=condition=Complete','--timeout=300s')
-    p.private_write(STATE/'content-sha256',digest+'\n')
-    print('HTML stored on Ceph. Web containers mount this volume read-only.',flush=True)
+    from publish import publish_content
+    publish_content()
 
 
+# Argo CD에 허용 저장소·namespace와 동기화할 Git 경로를 등록한다.
 def application():
     p.apply({'apiVersion':'argoproj.io/v1alpha1','kind':'AppProject',
       'metadata':{'name':'resume','namespace':'argocd'},'spec':{
@@ -132,6 +103,7 @@ def application():
                v.get('status',{}).get('health',{}).get('status')=='Healthy','Argo CD resume application',600)
 
 
+# 이력서·Ceph 접속 정보를 비공개 web-access.json에 추가한다.
 def export_access(data):
     access=json.loads((p.STATE/'web-access.json').read_text())
     dashboard=json.loads(p.kubectl('-n','rook-ceph','get','secret','rook-ceph-dashboard-password','-o','json',capture=True))
@@ -145,9 +117,8 @@ def export_access(data):
     print('Credentials updated in the private web-access.json file.',flush=True)
 
 
+# 실행 순서: namespace → 인증 → 콘텐츠 → Argo CD 배포 → 접속 정보 저장.
 def main():
-    verify_stage('storage')
-    verify_stage('platform')
     p.apply({'apiVersion':'v1','kind':'Namespace','metadata':{'name':'resume','labels':{
         'lab.interview/web-exposed':'true','app.kubernetes.io/managed-by':'interview-lab',
         'pod-security.kubernetes.io/enforce':'restricted'}}})

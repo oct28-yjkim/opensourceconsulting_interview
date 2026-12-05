@@ -32,6 +32,7 @@ BASE = f'https://{EDGE}:{CONFIG["gateway_port"]}'
 REALM = CONFIG['realm']
 
 
+# 외부 명령 실행. 실패하면 여기서 중단한다.
 def command(args, data=None, capture=False):
     result = subprocess.run(args, input=data, text=True, capture_output=capture, check=False)
     if result.returncode:
@@ -39,10 +40,12 @@ def command(args, data=None, capture=False):
     return result.stdout if capture else None
 
 
+# Bastion에 설치한 kubectl을 호출한다.
 def kubectl(*args, data=None, capture=False):
     return command([KUBECTL, *args], data, capture)
 
 
+# Python 사전을 YAML로 바꿔 Kubernetes에 적용한다.
 def apply(objects):
     if isinstance(objects, dict):
         objects = [objects]
@@ -50,11 +53,13 @@ def apply(objects):
             data=yaml.safe_dump_all(objects, sort_keys=False))
 
 
+# 비밀번호와 개인키는 소유자만 읽고 쓸 수 있게 저장한다.
 def private_write(path, text):
     path.write_text(text)
     path.chmod(0o600)
 
 
+# 처음 한 번 비밀번호를 만들고 이후 설치에서는 같은 값을 사용한다.
 def ensure_state():
     os.umask(0o077)
     STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -74,6 +79,7 @@ def ensure_state():
     return data
 
 
+# 로컬 CA와 IP용 HTTPS 인증서를 만든다. 기존 인증서는 유효성을 확인한다.
 def ensure_certificates():
     cert_path = STATE / 'gateway.crt'
     if cert_path.exists():
@@ -112,6 +118,7 @@ def ensure_certificates():
     cert_path.write_bytes(leaf.public_bytes(serialization.Encoding.PEM))
 
 
+# 비밀번호를 Kubernetes Secret 형식으로 만든다. base64는 암호화가 아니다.
 def make_secret(name, namespace, values, secret_type='Opaque', labels=None):
     return {'apiVersion': 'v1', 'kind': 'Secret',
             'metadata': {'name': name, 'namespace': namespace, 'labels': labels or {}},
@@ -119,6 +126,7 @@ def make_secret(name, namespace, values, secret_type='Opaque', labels=None):
             'data': {k: base64.b64encode(v.encode()).decode() for k, v in values.items()}}
 
 
+# Ceph StorageClass가 있고 기존 PG의 볼륨도 Ceph인지 확인한다.
 def assert_postgres_storage():
     storage = kubectl('get','storageclass','rook-resume-rbd','--ignore-not-found','-o','json',capture=True)
     if not storage.strip():
@@ -129,9 +137,10 @@ def assert_postgres_storage():
         pod=json.loads(existing)['spec']['template']['spec']
         claim=next(v for v in pod['volumes'] if v['name']=='data')['persistentVolumeClaim']['claimName']
         if claim!='postgres-data-ceph':
-            raise RuntimeError('Existing PostgreSQL uses another PVC; run lab.ps1 pg-ceph to migrate safely')
+            raise RuntimeError('Existing PostgreSQL uses another PVC; restore/migrate the old database before using this Ceph-only installer')
 
 
+# 고정 버전의 공식 Argo CD YAML에 자원량·경로·Keycloak 로그인 설정을 넣는다.
 def install_argocd(credentials):
     version = CONFIG['argocd_version']
     cache = STATE / f'argocd-{version}.yaml'
@@ -203,6 +212,7 @@ def install_argocd(credentials):
                       labels={'argocd.argoproj.io/secret-type': 'repository'}))
 
 
+# 로컬 CA를 신뢰해 Keycloak 관리 API를 호출한다.
 def http(path, method='GET', body=None, token=None, form=False):
     headers = {}
     if token:
@@ -218,12 +228,14 @@ def http(path, method='GET', body=None, token=None, form=False):
         return json.loads(raw) if raw else None
 
 
+# 관리자 로그인으로 API 호출용 토큰을 받는다.
 def login(username, password):
     return http('/auth/realms/master/protocol/openid-connect/token', 'POST',
                 {'grant_type': 'password', 'client_id': 'admin-cli',
                  'username': username, 'password': password}, form=True)['access_token']
 
 
+# interview 인증 영역, operator 사용자, Argo CD 클라이언트와 관리자 그룹을 만든다.
 def configure_keycloak(credentials):
     try:
         token = login('lab-admin', credentials['keycloak_admin_password'])
@@ -290,8 +302,8 @@ def configure_keycloak(credentials):
     print('Keycloak realm, permanent administrator and Argo CD operator configured.', flush=True)
 
 
+# 실행 순서: 저장소 확인 → 비밀번호·인증서 → PG·Keycloak·Gateway → Argo CD → 계정 설정.
 def main():
-    command([str(PAYLOAD / '.venv/bin/python'), str(PAYLOAD / 'verify-lab.py'), '--stage', 'storage', '--wait', '60'])
     assert_postgres_storage()
     credentials = ensure_state()
     ensure_certificates()

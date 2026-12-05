@@ -1,5 +1,5 @@
 ---
-# Shared with the future AWS inventory. Environment-specific addresses live elsewhere.
+# Kubespray에 전달하는 Kubernetes·Cilium 설치 옵션. VM 주소는 lab.json에서 읽는다.
 container_manager: containerd
 kube_network_plugin: cilium
 # Cilium init containers require root-owned CNI host paths.

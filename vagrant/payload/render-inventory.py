@@ -3,6 +3,7 @@ import json
 import pathlib
 
 
+# VM 주소를 Ansible 접속 목록으로 변환한다. Bastion은 Kubernetes 노드에 넣지 않는다.
 def inventory(lab):
     nodes = lab['nodes']
     hosts = {name: {'ansible_host': nodes[name]['ip'], 'ip': nodes[name]['ip'],

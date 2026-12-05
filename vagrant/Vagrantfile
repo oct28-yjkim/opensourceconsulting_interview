@@ -1,4 +1,4 @@
-# Windows Vagrant + VirtualBox. Use lab.ps1 to stage this directory and keys.
+# lab.json의 각 항목을 VM 한 대로 만든다. lab.ps1이 Windows 실행 폴더와 SSH 키를 준비한다.
 require "json"
 require "ipaddr"
 
@@ -17,7 +17,7 @@ Vagrant.configure("2") do |config|
   config.vm.synced_folder ".", "/vagrant", disabled: true
   config.ssh.insert_key = true
 
-  # Bastion is defined last so all node addresses exist before installing K8s.
+  # Bastion은 마지막에 생성한다. Kubespray가 접속할 다른 VM이 먼저 필요하다.
   nodes.each do |name, node|
     config.vm.define name, primary: name == "bastion" do |vm|
       vm.vm.hostname = name
@@ -32,13 +32,12 @@ Vagrant.configure("2") do |config|
       end
 
       if node.key?("data_disk_gb")
-        # Vagrant owns this extra disk; the root disk is never selected for Ceph.
+        # OS 디스크와 별도의 데이터 디스크. 기존 worker2 디스크는 PG 복구용으로 보존한다.
         vm.vm.disk :disk, name: "#{name}-#{node.fetch('data_disk_name')}", size: "#{node.fetch('data_disk_gb')}GB"
       end
 
-      # Cilium Gateway listens directly on Worker 1; no separate proxy VM.
+      # HTTPS 진입점은 worker1이다. 이 포워딩도 Windows localhost에만 연다.
       if name == "worker1"
-        vm.vm.network "forwarded_port", guest: 8080, host: lab.fetch("host_http_port"), host_ip: "127.0.0.1", auto_correct: false, id: "http"
         vm.vm.network "forwarded_port", guest: 8443, host: lab.fetch("host_https_port"), host_ip: "127.0.0.1", auto_correct: false, id: "https"
       end
 

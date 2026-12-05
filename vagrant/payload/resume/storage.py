@@ -6,7 +6,7 @@ import subprocess
 import urllib.request
 
 import yaml
-from common import ROOT, p, affinity, ssh, wait_json, verify_stage
+from common import ROOT, p, affinity, ssh, wait_json
 
 ROOK_VERSION = 'v1.21.3'
 ROOK_SHA = '5d586451f848870bfab5dcd8804ed59c0ceb61c5b2cffd14268127dd4b33eaab'
@@ -14,6 +14,7 @@ ROOK_SHA = '5d586451f848870bfab5dcd8804ed59c0ceb61c5b2cffd14268127dd4b33eaab'
 STATE = p.STATE / 'resume'
 
 
+# 전용 디스크 확인 → 공식 Rook·CSI 차트 적용 → Ceph 클러스터·풀 생성.
 def storage():
     disk = p.command(ssh('worker1') + [f'sudo python3 - {p.LAB["nodes"]["worker1"]["data_disk_gb"]}'],
                      (ROOT/'check-ceph-disk.py').read_text(), capture=True).strip()
@@ -72,15 +73,15 @@ def storage():
               lambda v: v.get('status',{}).get('phase')=='Ready', 'resume RBD pool')
 
 
+# Kubernetes가 Ready인지 확인한 다음 Ceph 설치를 시작한다.
 def main():
-    verify_stage('cluster')
+    p.kubectl('wait', 'nodes', '--all', '--for=condition=Ready', '--timeout=120s')
     os.umask(0o077)
     STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
     p.apply({'apiVersion':'v1','kind':'Namespace','metadata':{'name':'rook-ceph','labels':{
         'lab.interview/web-exposed':'true','app.kubernetes.io/managed-by':'interview-lab',
         'pod-security.kubernetes.io/enforce':'privileged'}}})
     storage()
-    verify_stage('storage', wait_seconds=600)
 
 
 if __name__ == '__main__':

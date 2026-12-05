@@ -1,12 +1,8 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('help','check','stage','sync','validate','up','cluster','smoke','deploy','storage','platform','pg-ceph','resume','resume-publish','monitoring','verify','status','ssh','halt','destroy')]
+    [ValidateSet('help','up','cluster','storage','platform','resume','monitoring','publish','sync','check','status','ssh','halt')]
     [string]$Action = 'help',
     [string]$Machine = 'bastion',
-    [ValidateSet('cluster','storage','platform','resume','monitoring','all')]
-    [string]$Stage = 'all',
-    [switch]$Deep,
-    [ValidateRange(0,1800)][int]$WaitSeconds = 0,
     [string]$RuntimePath = (Join-Path $env:LOCALAPPDATA 'InterviewLab\vagrant')
 )
 $ErrorActionPreference = 'Stop'
@@ -19,11 +15,6 @@ $marker = Join-Path $runtimeRoot '.interview-lab-root'
 $sourceConfig = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'lab.json') -Raw | ConvertFrom-Json
 $machineNames = @($sourceConfig.nodes.PSObject.Properties.Name)
 if ($machineNames -notcontains $Machine) { throw "Unknown or disabled machine: $Machine" }
-if ($Action -ne 'verify' -and ($PSBoundParameters.ContainsKey('Stage') -or
-    $PSBoundParameters.ContainsKey('Deep') -or $PSBoundParameters.ContainsKey('WaitSeconds'))) {
-    throw '-Stage, -Deep and -WaitSeconds are valid only with verify.'
-}
-
 function Find-Tool([string]$Name, [string[]]$Candidates) {
     $found = Get-Command $Name -ErrorAction SilentlyContinue
     if ($found) { return $found.Source }
@@ -34,7 +25,7 @@ $vagrantExe = Find-Tool 'vagrant' @('C:\Program Files\Vagrant\bin\vagrant.exe','
 $vboxExe = Find-Tool 'VBoxManage' @('C:\Program Files\Oracle\VirtualBox\VBoxManage.exe')
 
 function Invoke-Vagrant([string[]]$Arguments) {
-    if (-not $vagrantExe) { throw 'Install Windows Vagrant 2.4.9+ first. See docs/vagrant.md.' }
+    if (-not $vagrantExe) { throw 'Install Windows Vagrant 2.4.9+ first. See README.md.' }
     Push-Location -LiteralPath $runtimeRoot
     try {
         & $vagrantExe @Arguments
@@ -43,12 +34,13 @@ function Invoke-Vagrant([string[]]$Arguments) {
 }
 
 function Assert-Runtime {
-    if (-not (Test-Path -LiteralPath $marker)) { throw 'Runtime is not initialized. Run lab.ps1 stage first.' }
+    if (-not (Test-Path -LiteralPath $marker)) { throw 'Runtime is not initialized. Run lab.ps1 up first.' }
     if ((Get-Content -LiteralPath $marker -Raw).Trim() -ne 'opensourceconsulting_interview-vagrant-v1') {
         throw 'Runtime marker mismatch; refusing to use this directory.'
     }
 }
 
+# WSL 소스와 Windows VM 실행 폴더를 분리한다. .generated에는 이 PC 사용자만 접근한다.
 function Stage-Lab {
     if ((Test-Path -LiteralPath $runtimeRoot) -and -not (Test-Path -LiteralPath $marker)) {
         if (@(Get-ChildItem -LiteralPath $runtimeRoot -Force).Count -gt 0) { throw 'RuntimePath is nonempty and not owned by this lab.' }
@@ -89,14 +81,6 @@ function Stage-Lab {
             }
         }
     }
-    # Remove only retired proxy payloads from this owned runtime.
-    foreach ($retired in @('payload\haproxy.cfg', 'scripts\load-balancer.sh', 'payload\platform\prepare-storage.py')) {
-        $retiredPath = [IO.Path]::GetFullPath((Join-Path $runtimeRoot $retired))
-        if (-not $retiredPath.StartsWith($runtimeRoot.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
-            throw 'Retired path escaped the owned runtime.'
-        }
-        if (Test-Path -LiteralPath $retiredPath) { Remove-Item -LiteralPath $retiredPath }
-    }
     $keyDirectory = Join-Path $runtimeRoot '.generated'
     New-Item -ItemType Directory -Force -Path $keyDirectory | Out-Null
     $labSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -119,109 +103,7 @@ function Stage-Lab {
     Write-Host "Runtime prepared: $runtimeRoot"
 }
 
-function Assert-Provider {
-    if (-not $vagrantExe -or -not $vboxExe) { throw 'Install Windows Vagrant and VirtualBox first. Run lab.ps1 check for details.' }
-}
-
-function Test-Preflight {
-    Assert-Provider
-    foreach ($relative in @('vagrant\Vagrantfile','vagrant\payload\verify-lab.py',
-        'kubespray\group_vars\k8s_cluster.yml','gitops\vagrant\resume\resources.yaml','apps\resume\index.html')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $sourceRoot $relative))) { throw "Missing source: $relative" }
-    }
-    if ((@($machineNames | Sort-Object) -join ',') -ne 'bastion,cp1,worker1,worker2') { throw 'Expected four lab VMs.' }
-    $addresses = @($machineNames | ForEach-Object { $sourceConfig.nodes.$_.ip })
-    if (@($addresses | Select-Object -Unique).Count -ne 4) { throw 'Duplicate VM IP address.' }
-    foreach ($name in $machineNames) {
-        $node = $sourceConfig.nodes.$name
-        $address = $null
-        if (-not [Net.IPAddress]::TryParse($node.ip, [ref]$address) -or $node.ip -notmatch '^192\.168\.56\.') {
-            throw "Invalid host-only address for $name"
-        }
-        if ($node.memory_mb -lt 1024 -or $node.cpus -lt 1) { throw "Invalid VM sizing: $name" }
-    }
-    $memory = ($machineNames | ForEach-Object { $sourceConfig.nodes.$_.memory_mb } | Measure-Object -Sum).Sum
-    $physical = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
-    if ($memory / 1024 -gt $physical - 2) { throw 'VM allocation leaves less than 2 GiB for Windows.' }
-    $freeMemory = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
-    if ($freeMemory -lt 2) { Write-Warning "Windows has $freeMemory GiB available; existing VMs are included in usage." }
-    $driveName = [IO.Path]::GetPathRoot($runtimeRoot).Substring(0,1)
-    $freeDisk = [math]::Round((Get-PSDrive -Name $driveName).Free / 1GB, 1)
-    $initialized = Test-Path -LiteralPath $marker
-    if ($initialized) { Assert-Runtime }
-    if ($freeDisk -lt 2) { throw 'Less than 2 GiB free on the runtime drive.' }
-    if ($freeDisk -lt 80) { Write-Warning "Runtime drive has $freeDisk GiB free; allow at least 80 GiB for a new lab." }
-    $ports = @([int]$sourceConfig.host_http_port, [int]$sourceConfig.host_https_port)
-    if ($ports[0] -eq $ports[1] -or @($ports | Where-Object { $_ -lt 1024 -or $_ -gt 65535 }).Count) {
-        throw 'Invalid or conflicting HTTP/HTTPS host ports.'
-    }
-    $vmIdPath = Join-Path $runtimeRoot '.vagrant\machines\worker1\virtualbox\id'
-    $workerId = if (Test-Path -LiteralPath $vmIdPath) { (Get-Content -LiteralPath $vmIdPath -Raw).Trim() } else { '' }
-    $workerProcessId = 0
-    if ($workerId) {
-        $vmInfo = @(& $vboxExe showvminfo $workerId --machinereadable)
-        if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect the registered worker1 VM.' }
-        if ($vmInfo -contains 'VMState="running"') {
-            # Windows can hide an elevated VBoxHeadless command line. Its current
-            # VM log still identifies the process without broadening permissions.
-            $vmLog = @(& $vboxExe showvminfo $workerId --log 0)
-            if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect the current worker1 VM log.' }
-            foreach ($line in ($vmLog | Select-Object -First 40)) {
-                if ($line -match 'Process ID: (\d+)') { $workerProcessId = [int]$Matches[1]; break }
-            }
-        }
-    }
-    $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
-    foreach ($port in $ports) {
-        if (@($listeners | Where-Object { $_.Port -eq $port }).Count) {
-            $connections = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction Stop)
-            foreach ($connection in $connections) {
-                $owner = Get-CimInstance Win32_Process -Filter "ProcessId = $($connection.OwningProcess)"
-                $isLab = $workerId -and $owner -and $owner.Name -match '^(VirtualBoxVM|VBoxHeadless)\.exe$' -and
-                    (($owner.CommandLine -and $owner.CommandLine.Contains($workerId)) -or
-                     ($workerProcessId -gt 0 -and $workerProcessId -eq $connection.OwningProcess))
-                if (-not $isLab) { throw "Host port $port is occupied by another process (PID $($connection.OwningProcess))." }
-            }
-            Write-Host "PASS: port $port is owned by this lab's worker1."
-        }
-    }
-    & $vagrantExe --version
-    if ($LASTEXITCODE -ne 0) { throw 'Vagrant version check failed.' }
-    & $vboxExe --version
-    if ($LASTEXITCODE -ne 0) { throw 'VirtualBox version check failed.' }
-    Write-Host "PASS: source=$sourceRoot; VMs=$($machineNames.Count); allocation=$($memory / 1024) GiB; physical=$physical GiB; disk free=$freeDisk GiB"
-}
-
-function Sync-Payload {
-    Invoke-Vagrant @('provision','bastion','--provision-with','payload,refresh-payload')
-}
-
-function Install-Cluster {
-    # Re-upload the current payload before every Kubespray run.
-    Invoke-Vagrant @('provision','bastion')
-    Invoke-Vagrant @('ssh','bastion','-c','bash /opt/interview/cluster.sh')
-}
-
-function Test-Gateway {
-    Invoke-Vagrant @('ssh','bastion','-c','bash /opt/interview/smoke.sh')
-    $uri = 'http://127.0.0.1:' + $sourceConfig.host_http_port
-    $page = Invoke-WebRequest -Uri $uri -UseBasicParsing -TimeoutSec 20
-    if ($page.Content -notmatch 'interview-lab gateway works') { throw 'Unexpected HTTP response from forwarded port.' }
-    Write-Host "PASS: Windows -> $uri -> Cilium Gateway -> worker2 Pod"
-}
-
-function Install-Platform {
-    Sync-Payload
-    Invoke-Vagrant @('ssh','bastion','-c','bash /opt/interview/platform.sh')
-    Export-WebAccess
-}
-
-function Install-Resume {
-    Sync-Payload
-    Invoke-Vagrant @('ssh','bastion','-c','bash /opt/interview/resume.sh')
-    Export-WebAccess
-}
-
+# 비밀번호를 화면에 출력하지 않고 접근이 제한된 파일에 저장한다.
 function Export-WebAccess {
     Push-Location -LiteralPath $runtimeRoot
     try {
@@ -242,65 +124,41 @@ function Export-WebAccess {
     } finally { Pop-Location }
 }
 
+# 1. Windows에서 VM을 만들고, 2. Bastion에서 해당 설치 파일을 실행한다.
 switch ($Action) {
     'help' {
-        Write-Host 'Install: check -> validate -> up -> cluster -> smoke -> storage -> platform -> resume -> monitoring'
-        Write-Host 'Inspect: status | verify [-Stage cluster|storage|platform|resume|monitoring|all] [-WaitSeconds 300]'
-        Write-Host 'Functional checks: verify -Stage all -Deep (logins, permission probes and a temporary Job)'
-        Write-Host 'Refresh code after git pull: sync (no package or Kubernetes installation)'
-        Write-Host 'Operate: ssh [-Machine NAME] | halt | resume-publish | monitoring'
-        Write-Host 'Advanced: stage | deploy (Kubernetes + HTTP smoke only) | pg-ceph (legacy migration)'
-        Write-Host 'Destructive: destroy (deletes VMs and Vagrant-managed disks; asks for confirmation)'
-        Write-Host 'See docs/vagrant.md for commands, expected results and troubleshooting.'
+        Write-Host 'Install: up -> cluster -> storage -> platform -> resume -> monitoring'
+        Write-Host 'Operate: status | check | ssh [-Machine bastion|cp1|worker1|worker2] | halt'
+        Write-Host 'Update: sync (copy code only) | publish (replace resume, keep a private backup)'
+        return
     }
-    'check' {
-        Test-Preflight
-    }
-    'stage' { Stage-Lab }
-    'sync' { Assert-Provider; Assert-Runtime; Stage-Lab; Sync-Payload }
-    'validate' { Stage-Lab; Invoke-Vagrant @('validate') }
-    'up' { Assert-Provider; Stage-Lab; Invoke-Vagrant @('validate'); Invoke-Vagrant @('up','--provider=virtualbox','--no-parallel') }
-    'cluster' { Assert-Provider; Stage-Lab; Install-Cluster }
-    'smoke' { Assert-Runtime; Test-Gateway }
-    'platform' { Assert-Provider; Stage-Lab; Install-Platform }
-    'storage' {
-        Assert-Provider; Stage-Lab
-        Sync-Payload
-        Invoke-Vagrant @('ssh','bastion','-c','/opt/interview/.venv/bin/python /opt/interview/resume/storage.py')
-    }
-    'pg-ceph' {
-        Assert-Provider; Stage-Lab
-        Sync-Payload
-        Invoke-Vagrant @('ssh','bastion','-c','/opt/interview/.venv/bin/python /opt/interview/platform/migrate-postgres-ceph.py')
-    }
-    'resume' { Assert-Provider; Stage-Lab; Install-Resume }
-    'monitoring' {
-        Assert-Provider; Stage-Lab
-        Sync-Payload
-        Invoke-Vagrant @('ssh','bastion','-c','/opt/interview/.venv/bin/python /opt/interview/resume/monitoring.py')
-    }
-    'resume-publish' {
-        Assert-Provider; Stage-Lab
-        Sync-Payload
-        Invoke-Vagrant @('ssh','bastion','-c','/opt/interview/.venv/bin/python /opt/interview/resume/publish.py --replace')
-    }
-    'deploy' {
-        Assert-Provider; Stage-Lab; Invoke-Vagrant @('validate')
-        Invoke-Vagrant @('up','--provider=virtualbox','--no-parallel')
-        Install-Cluster; Test-Gateway
-    }
-    'status' { Assert-Runtime; Invoke-Vagrant @('status') }
-    'verify' {
-        Assert-Runtime
-        $verifyCommand = "/opt/interview/.venv/bin/python /opt/interview/verify-lab.py --stage $Stage --wait $WaitSeconds"
-        if ($Deep) { $verifyCommand += ' --deep' }
-        Invoke-Vagrant @('ssh','bastion','-c',$verifyCommand)
-    }
-    'ssh' { Assert-Runtime; Invoke-Vagrant @('ssh',$Machine) }
-    'halt' { Assert-Runtime; Invoke-Vagrant @('halt') }
-    'destroy' {
-        Assert-Runtime
-        Write-Host 'This deletes the lab VMs and their Vagrant-managed data disks. Vagrant will ask for confirmation.'
-        Invoke-Vagrant @('destroy')
-    }
+    'status' { Assert-Runtime; Invoke-Vagrant @('status'); return }
+    'ssh' { Assert-Runtime; Invoke-Vagrant @('ssh', $Machine); return }
+    'halt' { Assert-Runtime; Invoke-Vagrant @('halt'); return }
 }
+
+# 설치나 점검 전에 현재 소스를 복사한다. VM 디스크와 비밀번호는 덮어쓰지 않는다.
+if ($Action -ne 'up') { Assert-Runtime }
+Stage-Lab
+if ($Action -eq 'up') {
+    if (-not $vboxExe) { throw 'Install Windows VirtualBox first.' }
+    Invoke-Vagrant @('validate')
+    Invoke-Vagrant @('up', '--provider=virtualbox', '--no-parallel')
+    return
+}
+Invoke-Vagrant @('provision', 'bastion', '--provision-with', 'payload,refresh-payload')
+
+# 이 표가 각 명령에서 실제로 실행하는 파일이다.
+$commands = @{
+    cluster = 'bash /opt/interview/cluster.sh'
+    storage = '/opt/interview/.venv/bin/python /opt/interview/resume/storage.py'
+    platform = 'bash /opt/interview/platform.sh'
+    resume = '/opt/interview/.venv/bin/python /opt/interview/resume/install.py'
+    monitoring = '/opt/interview/.venv/bin/python /opt/interview/resume/monitoring.py'
+    publish = '/opt/interview/.venv/bin/python /opt/interview/resume/publish.py --replace'
+    check = 'bash /opt/interview/check.sh'
+}
+if ($commands.ContainsKey($Action)) {
+    Invoke-Vagrant @('ssh', 'bastion', '-c', $commands[$Action])
+}
+if ($Action -in @('platform', 'resume')) { Export-WebAccess }
