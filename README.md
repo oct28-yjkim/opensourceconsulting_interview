@@ -55,7 +55,7 @@ function lab { powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab @arg
 | 1 | `lab up` | VM 4대와 Bastion의 Kubespray 준비 |
 | 2 | `lab cluster` | Kubernetes·Cilium → Argo CD → platform → resume 자동 설치 |
 
-**이미 설치한 현재 환경은 `lab bootstrap`으로 전환한다.** Kubespray를 다시 실행하지 않고 기존 이름·PVC·계정을 유지한 채 Argo CD에 플랫폼 관리를 넘긴다. `lab check`로 결과를 확인한다.
+**기존 환경 전환·재실행은 `lab bootstrap`이다.** Kubespray를 다시 실행하지 않고 기존 이름·PVC·계정을 유지한다. 현재 환경은 전환을 마쳤으며, `lab check`로 결과를 확인한다.
 
 설치 단순화의 기준은 다음과 같다.
 
@@ -87,11 +87,11 @@ function lab { powershell.exe -NoProfile -ExecutionPolicy Bypass -File $lab @arg
 
 Kubespray 버전은 `vagrant/lab.json`, Kubernetes·Cilium 옵션은 `kubespray/group_vars/k8s_cluster.yml`, Argo CD 최초 설치 버전은 `vagrant/payload/platform/config.yaml`에 있다. Kubespray의 기본 Argo CD addon 대신 현재의 고정 버전·최소 자원 설정을 Kubespray 직후 자동 실행한다.
 
-GitOps 설치 정의는 [상위 Application](gitops/bootstrap/templates/applications.yaml), [플랫폼](gitops/platform), [이력서](gitops/vagrant/resume)에 있다. `lab sync`는 설치 파일 복사만 한다. GitOps 변경은 `codex/vagrant-lab`에 push하면 Argo CD가 반영한다. 실패 시 해당 Application의 전체 Sync를 실행한다. 일부 리소스만 선택한 Sync에서는 설정 Hook이 실행되지 않으므로 초기 설치에 사용하지 않는다.
+GitOps 설치 정의는 [상위 Application](gitops/bootstrap/templates/applications.yaml), [플랫폼](gitops/platform), [이력서](gitops/vagrant/resume)에 있다. `lab sync`는 설치 코드를 복사하고 소스에서 제거된 구형 코드 복사본을 정리한다. VM·키·inventory·개인 이력서는 보존한다. GitOps 변경은 `codex/vagrant-lab`에 push하면 Argo CD가 반영한다. 실패 시 해당 Application의 전체 Sync를 실행한다. 일부 리소스만 선택한 Sync에서는 설정 Hook이 실행되지 않으므로 초기 설치에 사용하지 않는다.
 
-이 자동 설치 경로는 Vagrant 기준이다. AWS는 별도 브랜치의 기존 설치를 유지한다. 플랫폼 차트의 주소·포트·디스크 입력은 분리했지만, AWS 적용에는 관리 경로 제한과 공인 인증서 갱신을 포함한 별도 검증이 필요하다.
+이 자동 설치 경로는 Vagrant 기준이다. AWS 구성은 `codex/aws-kubespray` 브랜치에서 관리하며, 관리 경로 제한과 공인 인증서 갱신을 포함해 별도로 검증한다.
 
-현재 Vagrant에서 `lab bootstrap` 전환과 세 Application의 Synced·Healthy, 설정 Job 성공을 확인했다. 전후 PVC 식별자·Ceph FSID·이력서 해시·DB 계정 수·비밀번호가 같았으며 로그인·PDF 열람과 Prometheus 수집도 확인했다. 빈 임시 볼륨에서 샘플 초기화·기존 파일 보존도 검사했다. VM을 삭제하고 처음부터 다시 만드는 전체 재설치는 수행하지 않았다.
+검증 범위는 기존 Vagrant의 전환·재실행, 데이터 보존, 로그인·PDF 열람·권한·지표 수집과 빈 임시 볼륨의 샘플 초기화다. 새 VM 전체 재설치는 별도 검증 대상이다.
 
 ## 접속과 점검
 
@@ -140,7 +140,7 @@ kubectl -n resume logs <Pod이름> --tail=50
 
 VM 종료는 `lab halt`, 다시 시작은 `lab up`이다. `.vagrant`, `.generated`, VM 디스크를 지우면 접속 정보나 데이터를 잃을 수 있다. Bastion의 비밀번호·인증서는 `~/.local/share/interview-lab/web`에 있다. 정기 외부 백업과 자동 인증서 갱신은 구현하지 않았다.
 
-Ceph·PG·진입점은 단일 구성이라 해당 노드 장애 시 서비스가 멈출 수 있다. 이 저장소는 로컬 실습 범위다. 이전 구성과 작업 기록은 [백업 브랜치](https://github.com/oct28-yjkim/opensourceconsulting_interview/tree/codex/backup-before-minimal-20261205)에 보존한다.
+Ceph·PG·진입점은 단일 구성이라 해당 노드 장애 시 서비스가 멈출 수 있다. 이 저장소는 로컬 실습 범위다. 정리 전 코드는 [백업 브랜치](https://github.com/oct28-yjkim/opensourceconsulting_interview/tree/codex/backup-before-runtime-cleanup-20261205)에 보존한다.
 
 각 파일이 왜 필요한지와 코드를 읽는 순서는 [코드 읽기](docs/code-reading.md)를 따른다.
 

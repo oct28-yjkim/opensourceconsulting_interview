@@ -64,6 +64,10 @@ flowchart TD
   R[Git의 환경별 YAML] -->|동기화| A
   A -. 앱 배포 .-> W
   A -. 앱 배포 .-> O
+  A -. Vagrant 플랫폼 배포 .-> K
+  A -. Vagrant 플랫폼 배포 .-> P
+  A -. Vagrant 플랫폼 배포 .-> C
+  A -. Vagrant 플랫폼 배포 .-> M
   W -->|읽기 전용 PVC 1Gi| C[Ceph RBD]
   P -->|PVC 4Gi| C
   M[Prometheus] -->|지표 수집| X[Ceph exporter]
@@ -77,7 +81,7 @@ flowchart TD
 | TLS | 로컬 CA, 수동 신뢰·갱신 | 공인 IP 인증서, 6시간마다 갱신 조건 확인 |
 | 관리 화면 | 같은 Gateway의 경로로 접근 | Argo CD는 공개, Keycloak 관리·Ceph는 SSH 터널 |
 | Kubernetes 설치 | Kubespray | Terraform으로 EC2 생성 후 Kubespray |
-| GitOps 경로 | gitops/vagrant/resume | gitops/aws/resume |
+| GitOps 경로 | gitops/bootstrap → platform·vagrant/resume | AWS 브랜치 운영 문서 기준 |
 | 노드 아키텍처 | amd64 | arm64 |
 | 계정 데이터 | 로컬 Keycloak DB | AWS용 새 계정·비밀번호, 기존 DB 미이전 |
 
@@ -183,29 +187,22 @@ Argo CD는 선언한 앱 상태를 Git과 맞추고, Keycloak은 사용자 인�
 | 확인 | 기존 검증에서 수집 대상 3개 UP, Dashboard 사용량 그래프 8개와 용량 기준 2개에 최근 데이터 반환 확인 |
 | 배운 점 | 관리 화면 접속 성공과 지표 수집 성공은 별개다. 데이터 제공자, Service 주소, API 응답을 차례로 확인해야 함 |
 
-이는 원래 과제의 시행착오 요구(증상·원인·조치)에 대한 사례다. 현재 상태 확인과 과거 검증 결과를 구분하며, 재부팅·장애 중 상태를 정상으로 기록하지 않는다.
+## 6. 점검과 화면 증빙
 
-## 6. 확인 결과와 화면 증빙
+| 확인 대상 | 확인 방법 / 정상 기준 |
+|---|---|
+| Vagrant 클러스터·배포 | `lab check`: 노드 3대 Ready, lab·platform·resume Synced / Healthy |
+| AWS 클러스터·배포 | [AWS 운영 문서](https://github.com/oct28-yjkim/opensourceconsulting_interview/blob/codex/aws-kubespray/docs/aws.md)의 점검 절차 |
+| 저장소 | 현재 사용하는 Ceph PVC 3개 Bound. 단일 복제 경고는 구성상의 제한 |
+| 이력서 | 로그아웃 상태에서는 로그인 요구, viewer 로그인 후 HTML·PDF 열람 |
+| 관리 권한 | operator는 Argo CD 관리 가능, viewer는 플랫폼 조회·변경 불가 |
+| 지표 | Ceph Dashboard 그래프에 최근 데이터 표시 |
 
-아래 표와 PDF 화면은 GitOps 관리 범위를 확장하기 전의 조회 결과다. 현재 Application 점검은 README의 `lab check`를 따른다.
-
-| 확인 항목 | Vagrant | AWS |
-| --- | --- | --- |
-| 조회 시각 | 2026-12-05 12:41 KST | 2026-12-05 12:48 KST |
-| 노드 Ready | cp1: True / worker1: True / worker2: True | cp1: True / worker1: True / worker2: True |
-| Argo CD | Synced / Healthy | Synced / Progressing |
-| ServiceAccount | service-resume | service-resume |
-| 변경·삭제·Secret 조회 | 검사한 API 권한 모두 no | 검사한 API 권한 모두 no |
-| 활성 데이터 PVC | Ceph 3개 Bound | Ceph 3개 Bound |
-| Ceph 경고 | 복제 1 및 인증키 호환 경고 | 복제 1 경고 |
-
-AWS는 별도 작업의 재부팅·복구 검증 중이다. 조회 시각의 노드 상태와 Argo CD 상태는 위 표와 같으며, 정상 서비스 완료로 간주하지 않는다. 외부 제출 전 앱 준비 상태와 로그인을 다시 확인해야 한다.
-
-화면 증빙은 별도 제출용 PDF에 포함한다. 실제 이력서가 표시된 화면은 공개 Git 원본에는 넣지 않는다. 비밀번호는 PDF에도 포함하지 않는다.
+실제 이력서 화면은 별도 제출용 PDF에 포함하며 공개 Git에는 넣지 않는다. PDF의 화면은 캡처 시점의 결과이므로 제출 전 현재 URL과 로그인을 다시 확인한다. 비밀번호는 문서에 포함하지 않는다.
 
 ### 근거
 
 - 사용자 제공 면접 과제: 「기술인터뷰_K8s_2026_수정.pdf」 2~4쪽의 구성·계정·URL·캡처·시행착오 요구.
 - Vagrant: [노드 설정](../vagrant/lab.json), [VM 정의](../vagrant/Vagrantfile), [이력서 앱 설정](../gitops/vagrant/resume/resources.yaml), 현재 Bastion의 kubectl 조회.
 - AWS: [운영 문서](https://github.com/oct28-yjkim/opensourceconsulting_interview/blob/codex/aws-kubespray/docs/aws.md), [검증 기록](https://github.com/oct28-yjkim/opensourceconsulting_interview/blob/codex/aws-kubespray/docs/aws-verification.md), 생성된 AWS inventory, 인증서 갱신 계정 설정과 현재 Bastion의 kubectl 조회.
-- Vagrant의 실제 이력서 화면·로그인 확인 시점은 PDF의 증빙 캡션에 표기한다. AWS는 위 표의 API 조회 결과와 운영·검증 문서를 기준으로 기록했으며, 제출 직전 공인 URL과 로그인을 다시 확인한다.
+- Vagrant의 실제 이력서 화면·로그인 확인 시점은 PDF의 증빙 캡션에 표기한다. AWS 구성 변경은 AWS 브랜치 운영 문서를 따른다.

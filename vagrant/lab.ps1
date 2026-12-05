@@ -60,27 +60,41 @@ function Stage-Lab {
             Copy-Item -LiteralPath $file.FullName -Destination $destination -Force
         }
     }
+    # 현재 설치 코드 목록으로 오래된 복사본만 정리한다. 데이터·키·inventory는 대상이 아니다.
+    $payloadSource = Join-Path $PSScriptRoot 'payload'
+    $payloadRoot = [IO.Path]::GetFullPath((Join-Path $runtimeRoot 'payload'))
+    $codeFiles = @(Get-ChildItem -LiteralPath $payloadSource -Recurse -File | Where-Object { $_.Extension -in @('.sh','.py','.yaml','.yml','.cfg') } | ForEach-Object {
+        $_.FullName.Substring($payloadSource.Length).TrimStart('\','/').Replace('\','/')
+    })
+    foreach ($required in @('cluster.sh','platform/install.py','resume/publish.py')) {
+        if ($codeFiles -notcontains $required) { throw 'Incomplete payload source; cleanup stopped.' }
+    }
+    [IO.File]::WriteAllText((Join-Path $payloadRoot '.source-files'), ($codeFiles -join "`n")+"`n", (New-Object Text.UTF8Encoding($false)))
+    foreach ($file in Get-ChildItem -LiteralPath $payloadRoot -Recurse -File) {
+        $relative = $file.FullName.Substring($payloadRoot.Length).TrimStart('\','/').Replace('\','/')
+        $ownedCode = $relative -match '^(platform/|resume/(?!content/))|^[^/]+\.(sh|py)$'
+        if ($ownedCode -and $codeFiles -notcontains $relative) {
+            $target = [IO.Path]::GetFullPath($file.FullName)
+            if (-not $target.StartsWith($payloadRoot+'\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Cleanup target is outside payload.' }
+            if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Refusing to clean a linked file.' }
+            Remove-Item -LiteralPath $target
+        }
+    }
     $groups = Join-Path $runtimeRoot 'payload\inventory\group_vars'
     New-Item -ItemType Directory -Force -Path $groups | Out-Null
     Copy-Item -LiteralPath (Join-Path $sourceRoot 'kubespray\group_vars\k8s_cluster.yml') -Destination $groups -Force
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'lab.json') -Destination (Join-Path $runtimeRoot 'payload\lab.json') -Force
     $privateContent = Join-Path $sourceRoot '.local\resume-content'
     $contentSource = if (Test-Path -LiteralPath (Join-Path $privateContent 'index.html')) { '.local\resume-content' } else { 'gitops\vagrant\resume' }
-    foreach ($pair in @(@($contentSource,'payload\resume\content'), @('gitops\vagrant\resume','payload\resume\gitops'))) {
-        $from = Join-Path $sourceRoot $pair[0]
-        $to = Join-Path $runtimeRoot $pair[1]
-        if (Test-Path -LiteralPath $from) {
-            New-Item -ItemType Directory -Force -Path $to | Out-Null
-            Get-ChildItem -LiteralPath $from -File | Where-Object { $_.Extension -in @('.html','.css','.js','.yaml','.yml','.pdf') } | ForEach-Object {
-                Copy-Item -LiteralPath $_.FullName -Destination $to -Force
-            }
-            if ($pair[1] -eq 'payload\resume\content') {
-                # The manifest distinguishes selected content from stale files in the runtime.
-                $hasPdf = Test-Path -LiteralPath (Join-Path $from 'resume.pdf')
-                [IO.File]::WriteAllText((Join-Path $to 'selection.json'), (@{pdf=$hasPdf} | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
-            }
-        }
+    $from = Join-Path $sourceRoot $contentSource
+    $to = Join-Path $payloadRoot 'resume\content'
+    New-Item -ItemType Directory -Force -Path $to | Out-Null
+    foreach ($name in @('index.html','resume.pdf')) {
+        $file = Join-Path $from $name
+        if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination $to -Force }
     }
+    $hasPdf = Test-Path -LiteralPath (Join-Path $from 'resume.pdf')
+    [IO.File]::WriteAllText((Join-Path $to 'selection.json'), (@{pdf=$hasPdf} | ConvertTo-Json), (New-Object Text.UTF8Encoding($false)))
     $keyDirectory = Join-Path $runtimeRoot '.generated'
     New-Item -ItemType Directory -Force -Path $keyDirectory | Out-Null
     $labSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value

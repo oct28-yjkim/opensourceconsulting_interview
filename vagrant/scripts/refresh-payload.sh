@@ -4,6 +4,22 @@ set -euo pipefail
 test -d /tmp/interview-payload
 install -d -m 755 -o vagrant -g vagrant /opt/interview
 cp -a /tmp/interview-payload/. /opt/interview/
+# 복사 과정에서 남은 구형 코드만 제거한다. 설치 도구·inventory·개인 이력서는 보존한다.
+python3 - <<'PY'
+from pathlib import Path
+expected = set(Path('/tmp/interview-payload/.source-files').read_text().splitlines())
+assert {'cluster.sh', 'platform/install.py', 'resume/publish.py'} <= expected
+for root in [Path('/tmp/interview-payload'), Path('/opt/interview')]:
+    files = [p for p in root.iterdir() if p.is_file() and p.suffix in {'.sh', '.py'}]
+    for folder in ['platform', 'resume']:
+        files.extend(p for p in (root/folder).rglob('*') if p.is_file())
+    for path in files:
+        relative = path.relative_to(root).as_posix()
+        if relative.startswith('resume/content/') or relative in expected:
+            continue
+        assert path.resolve().is_relative_to(root.resolve()) and not path.is_symlink()
+        path.unlink()
+PY
 for content in /tmp/interview-payload/resume/content /opt/interview/resume/content; do
   if [ -d "$content" ]; then
     chmod 700 "$content"

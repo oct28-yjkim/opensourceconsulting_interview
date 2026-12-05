@@ -134,18 +134,19 @@ def install_argocd(credentials):
     assert hashlib.sha256(cache.read_bytes()).hexdigest() == CONFIG['argocd_manifest_sha256'], \
         'Argo CD upstream manifest checksum mismatch'
     objects = list(yaml.safe_load_all(cache.read_text()))
-    omitted = {'argocd-dex-server', 'argocd-applicationset-controller', 'argocd-notifications-controller'}
     resources = {
         'argocd-application-controller': ('100m', '256Mi', '1Gi'),
         'argocd-repo-server': ('50m', '128Mi', '512Mi'),
         'argocd-server': ('50m', '128Mi', '512Mi'),
         'argocd-redis': ('25m', '32Mi', '128Mi')}
-    output = []
+    output, unused = [], []
     for obj in objects:
         if not obj:
             continue
         kind, name = obj['kind'], obj['metadata']['name']
-        if kind == 'Deployment' and name in omitted:
+        if any(name.startswith(prefix) for prefix in ('argocd-dex-', 'argocd-notifications-', 'argocd-applicationset-')):
+            unused.append({'apiVersion':obj['apiVersion'],'kind':kind,'metadata':{
+                'name':name, **({} if kind.startswith('Cluster') else {'namespace':'argocd'})}})
             continue
         if kind not in {'CustomResourceDefinition', 'ClusterRole', 'ClusterRoleBinding'}:
             obj['metadata']['namespace'] = 'argocd'
@@ -192,6 +193,8 @@ def install_argocd(credentials):
     else:
         kubectl('create', '-f', '-', data=json.dumps(secret))
     apply(output)
+    # 실행하지 않는 Dex·ApplicationSet·Notifications의 기본 부가 리소스를 남기지 않는다.
+    kubectl('delete','--ignore-not-found','--wait=false','-f','-',data=yaml.safe_dump_all(unused))
     apply(make_secret('interview-repository', 'argocd', {'type': 'git', 'url': CONFIG['repository']},
                       labels={'argocd.argoproj.io/secret-type': 'repository'}))
 

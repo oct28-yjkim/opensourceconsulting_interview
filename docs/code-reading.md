@@ -8,7 +8,7 @@
 
 [Vagrantfile](../vagrant/Vagrantfile)은 위 사양을 읽어 VM을 만든다. `nodes.each` 아래가 **VM 한 대에 반복할 작업**이다. `private_network`는 PC와 VM 사이 주소, `forwarded_port`는 Windows 포트와 VM 포트 연결이다. `provision`은 VM 생성 후 파일 복사나 명령 실행이다. Bastion에만 Kubespray와 설치 소스를 넣는다.
 
-[lab.ps1](../vagrant/lab.ps1)은 Windows 실행 창구다. 맨 위 `param`은 받을 명령, `Stage-Lab`은 소스·키 준비, `Invoke-Vagrant`는 Vagrant 실행, 맨 아래 `$commands`는 실제로 실행할 설치 파일 표다. VM 상태는 `%LOCALAPPDATA%\InterviewLab\vagrant`에 남는다. WSL의 소스 폴더와 이 실행 폴더는 용도가 다르다.
+[lab.ps1](../vagrant/lab.ps1)은 Windows 실행 창구다. 맨 위 `param`은 받을 명령, `Stage-Lab`은 소스·키 준비, `Invoke-Vagrant`는 Vagrant 실행, 맨 아래 `$commands`는 실제로 실행할 설치 파일 표다. VM 상태는 `%LOCALAPPDATA%\InterviewLab\vagrant`에 남는다. 복사할 때 만드는 `.source-files` 목록으로 Windows·Bastion의 구형 코드만 정리하며, 개인 이력서와 설치 상태는 보존한다.
 
 ## 2. Kubernetes 설정 읽기
 
@@ -80,7 +80,7 @@
 | [vagrant/lab.ps1](../vagrant/lab.ps1) | Windows의 실행 창구. up·cluster·bootstrap·check·publish |
 | [vagrant/scripts/common.sh](../vagrant/scripts/common.sh) | VM 기본 패키지·SSH 공개키 |
 | [vagrant/scripts/bastion.sh](../vagrant/scripts/bastion.sh) | Bastion 패키지·접속키 준비 |
-| [vagrant/scripts/refresh-payload.sh](../vagrant/scripts/refresh-payload.sh) | 설치 소스를 Bastion에 복사 |
+| [vagrant/scripts/refresh-payload.sh](../vagrant/scripts/refresh-payload.sh) | 설치 소스 복사·구형 코드 정리, 데이터 보존 |
 | [vagrant/payload/setup-kubespray.sh](../vagrant/payload/setup-kubespray.sh) | 고정 버전 Kubespray·Python 환경 |
 | [vagrant/payload/render-inventory.py](../vagrant/payload/render-inventory.py) | VM 주소를 Ansible inventory로 변환 |
 | [vagrant/payload/cluster.sh](../vagrant/payload/cluster.sh) | Kubespray 완료 후 Argo CD bootstrap 자동 실행 |
