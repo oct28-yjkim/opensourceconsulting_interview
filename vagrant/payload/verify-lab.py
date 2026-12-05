@@ -1,3 +1,6 @@
+# 역할: 단계별 상태·기능 검사 진입점
+# 실행: aws-lab verify 또는 bootstrap → Bastion
+# 입출력·영향: --stage·--deep·--wait → 상태·기능 검사; deep은 임시 Job 생성, 서비스 재설치·재시작 없음
 """Query lab readiness; --deep additionally exercises HTTPS/OIDC and permissions."""
 import argparse
 import json

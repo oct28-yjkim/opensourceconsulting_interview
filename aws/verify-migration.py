@@ -1,3 +1,6 @@
+# 역할: GitOps 전환 전후 데이터 동일성 비교
+# 실행: Bastion, before 또는 after 인수
+# 입출력·영향: PVC·파일·DB·Secret → 비공개 기준값·DB 백업 또는 비교; 신규 설치에는 불필요
 """Keep private before/after evidence for GitOps adoption without replacing data."""
 import argparse
 import base64

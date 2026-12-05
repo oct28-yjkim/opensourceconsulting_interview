@@ -1,3 +1,6 @@
+# 역할: IP 인증서 발급·갱신
+# 실행: ACME Job/CronJob의 worker1 컨테이너
+# 입출력·영향: PUBLIC_IP·ACME state → 인증서와 지정 TLS Secret 변경; 80 포트 사용
 """Issue/renew an IP certificate and update only the assigned Kubernetes Secret."""
 import base64
 import hashlib

@@ -1,3 +1,6 @@
+# 역할: Windows DPAPI 인증정보를 WSL에 전달
+# 실행: Windows PowerShell; ImportClipboard 또는 WslArguments
+# 입출력·영향: 로컬 암호화 자격증명 → 자식 프로세스 환경변수; EC2 자원 생성 없음
 [CmdletBinding()]
 param(
     [switch]$ImportClipboard,

@@ -1,3 +1,6 @@
+# 역할: 초기 Ceph AES256K 전환 보조
+# 실행: Bastion의 예외 작업; 일반 설치 순서에 없음
+# 입출력·영향: 커널·CSI·기존 PVC·키 검사 → CephCluster 인증 설정 변경; 기존 데이터 환경에서 임의 실행 금지
 """Use AES256K on the fresh AWS cluster after validating kernel and CSI support."""
 import json
 import pathlib

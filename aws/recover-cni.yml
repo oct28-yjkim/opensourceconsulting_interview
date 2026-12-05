@@ -1,3 +1,6 @@
+# 역할: 중단된 초기 네트워크 설치 복구
+# 실행: aws-recover-cni.sh의 Ansible
+# 입출력·영향: API·Cilium 부재 검사 → Kubespray 네트워크 역할 재적용; 정상 클러스터용 아님
 ---
 # One-time recovery for an initialized API server whose first install stopped
 # before kubeadm worker joins and Cilium. Do not use this as the normal installer.

@@ -1,3 +1,6 @@
+# 역할: 원격 commit과 동일한 로컬 index 연결
+# 실행: WSL, 게시 commit SHA 인수
+# 입출력·영향: 원격 fetch·tree 일치 검사 → git reset --soft; 일반 설치에 사용하지 않음
 """Align this isolated local branch with an identical tree published by the connector."""
 import pathlib
 import subprocess

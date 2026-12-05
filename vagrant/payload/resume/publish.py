@@ -1,3 +1,6 @@
+# 역할: 개인 HTML·PDF 명시적 교체
+# 실행: aws-lab resume-publish → Bastion
+# 입출력·영향: resume/content → 기존 파일 백업·쓰기 Job·PVC 교체·기능 검사
 """Explicit private-content publication; normal GitOps sync preserves existing files."""
 import argparse
 import hashlib

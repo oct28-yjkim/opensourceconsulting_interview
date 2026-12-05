@@ -1,3 +1,6 @@
+# 역할: 검사 코드의 거짓 성공·변경 방지 테스트
+# 실행: WSL unittest 또는 aws-code-check.sh
+# 입출력·영향: mock 상태 → verify-lab 동작 검사; 실제 클러스터 접근 없음
 """Regression checks for false success and accidental changes during inspection."""
 import contextlib
 import importlib.util

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: Bastion만 부분 준비
+# 실행: WSL의 보조 명령; inventory 생성 후
+# 입출력·영향: payload·bootstrap.yml → Bastion 도구·소스; 전체 aws-runtime 대체용 아님
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

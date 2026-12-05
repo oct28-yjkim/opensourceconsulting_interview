@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: 설치·검사·접속 명령 분기
+# 실행: AWS 체크아웃의 WSL
+# 입출력·영향: ssh_config·명령 인수 → 원격 bootstrap/게시/검사 또는 로컬 SSH 터널
 # Operational entry point for the deployed AWS cluster. No AWS API key is sent to EC2.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

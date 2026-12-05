@@ -1,3 +1,6 @@
+# 역할: 세 Application과 Hook 성공 확인
+# 실행: Bastion /opt/interview/.venv/bin/python
+# 입출력·영향: Kubernetes 상태 → Synced·Healthy·Succeeded 검사; 설치 없음
 """Verify the three AWS Applications and ordered successful hooks."""
 import json
 import pathlib

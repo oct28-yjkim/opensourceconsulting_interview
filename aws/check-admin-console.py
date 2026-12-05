@@ -1,3 +1,6 @@
+# 역할: Keycloak 관리 화면 로그인 검사
+# 실행: Bastion의 기본 모드
+# 입출력·영향: 로컬 터널·관리자 state → PKCE 로그인 검사; --configure는 제거된 함수를 참조하므로 사용하지 않음
 """Inspect the browser-visible admin console endpoints without logging credentials."""
 import json
 import argparse

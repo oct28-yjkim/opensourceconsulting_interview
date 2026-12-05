@@ -1,3 +1,6 @@
+# 역할: ARM64 이미지 사전 검사
+# 실행: WSL .venv/bin/python, prepare 다음
+# 입출력·영향: GitOps·공식 차트·레지스트리 → .local/image-preflight/images.json; EC2 생성 없음
 """Verify public container images and record ARM64 manifests before EC2 creation."""
 import hashlib
 import json

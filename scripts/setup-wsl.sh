@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: 고정 버전 로컬 도구 설치
+# 실행: aws-prepare.sh → WSL x86_64
+# 입출력·영향: versions.json·requirements → .tools·.venv 생성; 다운로드 해시 확인
 # Run from the SINGLE WSL-native checkout used for Terraform state.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

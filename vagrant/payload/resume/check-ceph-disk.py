@@ -1,3 +1,6 @@
+# 역할: Ceph EBS 볼륨 식별·안전 검사
+# 실행: platform/install.py가 worker1에서 sudo Python으로 호출
+# 입출력·영향: 용량·EBS ID·NVMe serial → 전용 디스크 경로 또는 실패; 포맷하지 않음
 """Select only the lab's dedicated raw disk; never wipe an existing disk."""
 import json
 import os

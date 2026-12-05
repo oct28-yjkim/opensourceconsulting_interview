@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: Bastion 사용자 도구 준비
+# 실행: aws-runtime.sh → Bastion ubuntu 사용자
+# 입출력·영향: /opt/interview → Python·kubectl 설치; prepare 인수 없으면 kubeconfig 수정·클러스터 검사
 set -euo pipefail
 umask 077
 cd /opt/interview

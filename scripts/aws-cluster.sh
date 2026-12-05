@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: EC2에 Kubernetes·Cilium 설치
+# 실행: AWS 체크아웃의 WSL
+# 입출력·영향: 생성한 inventory → Bastion 경유 Kubespray cluster.yml 적용
 set -euo pipefail
 umask 077
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

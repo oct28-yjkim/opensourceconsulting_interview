@@ -1,3 +1,6 @@
+# 역할: 일회성 ACME 인증서 Job 실행
+# 실행: bootstrap 또는 aws-lab certificates → Bastion
+# 입출력·영향: Git 관리 CronJob → Job·TLS Secret 갱신; 첫 설치에만 --bootstrap 허용
 """Run a manual ACME Job from the Git-managed CronJob; bootstrap only on a fresh cluster."""
 import argparse
 import copy

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: Bastion·노드의 실행 환경 준비
+# 실행: WSL, Kubespray 설치 다음
+# 입출력·영향: payload·bootstrap inventory → Ansible 준비·rsync·구형 코드 정리·클러스터 검사
 set -euo pipefail
 umask 077
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

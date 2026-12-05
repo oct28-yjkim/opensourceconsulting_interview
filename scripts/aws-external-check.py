@@ -1,3 +1,6 @@
+# 역할: PC에서 TLS·관리 포트 공개 여부 검사
+# 실행: WSL .venv/bin/python, 서비스 설치 후
+# 입출력·영향: Terraform 출력 → HTTP·TCP 조회와 .local/external-check.json; 서비스 변경 없음
 """Check public TLS, identity routing and management-port isolation from the PC."""
 import argparse
 import concurrent.futures

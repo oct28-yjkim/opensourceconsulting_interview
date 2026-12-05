@@ -1,3 +1,6 @@
+# 역할: 개인 PDF 전송 모듈
+# 실행: resume/publish.py가 import
+# 입출력·영향: content/selection.json·PDF → 임시 쓰기 Job·백업·해시 확인; PDF는 Git/ConfigMap에 넣지 않음
 """Publish a private PDF using a short-lived writer; never put PDF bytes in Git/ConfigMaps."""
 import hashlib
 import json

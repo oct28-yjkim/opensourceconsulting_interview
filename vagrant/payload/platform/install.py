@@ -1,3 +1,6 @@
+# 역할: AWS Secret·공인 TLS·Argo CD·상위 앱 bootstrap
+# 실행: aws-lab bootstrap → Bastion
+# 입출력·영향: AWS lab·config·기존 state → EBS 검사·최초 ACME·인증 준비·GitOps 시작
 """Bootstrap AWS Secrets, Argo CD and the root Application; Argo CD owns services."""
 import base64
 import atexit

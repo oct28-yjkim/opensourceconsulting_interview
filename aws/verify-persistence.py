@@ -1,3 +1,6 @@
+# 역할: 재시작과 DB 복원 시 데이터 유지 검사
+# 실행: Bastion의 중단 가능한 점검 시간
+# 입출력·영향: DB 백업·임시 DB 복원·앱 Pod 재생성 → PVC·계정·파일·지표 비교; 서비스 중단 가능
 """Validate a private DB restore and recreate application Pods without replacing PVCs."""
 import hashlib
 import json

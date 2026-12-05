@@ -1,3 +1,6 @@
+# 역할: 네트워크 RBD 장치를 호스트 LVM 검색에서 제외
+# 실행: bootstrap.yml이 import하는 Ansible
+# 입출력·영향: worker1·worker2 → LVM 패키지와 /etc/lvm/lvmlocal.conf 변경
 ---
 - name: Exclude network RBD devices from host LVM scans
   hosts: worker1:worker2

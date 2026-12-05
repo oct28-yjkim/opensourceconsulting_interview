@@ -1,3 +1,6 @@
+# 역할: 로그인 realm·클라이언트·사용자 설정
+# 실행: Argo CD platform의 Sync Job
+# 입출력·영향: credentials·환경값 → Keycloak API 변경; AWS 관리 realm은 터널 주소 사용
 """Keycloak이 준비된 후 realm·클라이언트·그룹을 멱등하게 설정한다. 비밀번호는 로그에 쓰지 않는다."""
 import json
 import os

@@ -1,3 +1,6 @@
+# 역할: AWS 실행 소스 조립
+# 실행: runtime·sync-runtime·code-check가 WSL에서 호출
+# 입출력·영향: Terraform 기반 lab·GitOps 값 → .local/payload; 주소 일치 검사·기존 개인 content 보존
 """Build AWS runtime from this checkout; never overwrite GitOps or private content."""
 import json
 import os

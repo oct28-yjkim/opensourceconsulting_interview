@@ -1,3 +1,6 @@
+# 역할: 계정 파일을 Windows로 가져오기
+# 실행: 현재 PC의 Windows 로컬 복사본 전용 보조 도구
+# 입출력·영향: 고정 WSL 경로·현재 공인 IP → ACL 제한 파일; UNC 실행과 새 IP에는 경로 수정 필요
 $ErrorActionPreference = 'Stop'
 $target = Join-Path $PSScriptRoot '../.local/aws-access'
 if (-not (Test-Path -LiteralPath $target)) {

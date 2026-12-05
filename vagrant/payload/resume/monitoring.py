@@ -1,3 +1,6 @@
+# 역할: Ceph Dashboard의 실제 그래프 데이터 검사
+# 실행: aws-lab monitoring 또는 verify-lab --deep → Bastion
+# 입출력·영향: Dashboard API → 수집 대상 3개와 그래프 확인; 설치·설정 변경 없음
 """Verify Prometheus and actual Ceph Dashboard graph APIs; Argo CD owns installation."""
 import argparse
 import base64

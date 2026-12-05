@@ -1,3 +1,6 @@
+# 역할: 플랫폼 로그인·OIDC·권한 검사
+# 실행: verify-lab --deep → Bastion
+# 입출력·영향: 계정 state·HTTPS → 로그인·관리 API·Argo CD 권한 확인; 설치 없음
 """Exercise HTTPS, local login, Keycloak admin API and the OIDC redirect flow."""
 import http.cookiejar
 import json

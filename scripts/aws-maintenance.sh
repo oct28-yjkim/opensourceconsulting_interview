@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: 지정 워커의 계획 재부팅
+# 실행: AWS 인증된 WSL, worker1 또는 worker2 인수
+# 입출력·영향: instance ID → drain·RBD 해제·재부팅·uncordon·검사; 서비스 중단 가능
 # Planned reboot for this non-HA lab. Requires AWS credentials only on the PC.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

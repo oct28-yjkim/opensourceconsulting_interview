@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: AWS 설치 조건과 비용 입력 조회
+# 실행: AWS 인증된 WSL, 새 설치 2단계
+# 입출력·영향: AWS API → .local/aws-preflight; 인프라 생성 없음, IPv4 단가는 코드 가정
 set -euo pipefail
 umask 077
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

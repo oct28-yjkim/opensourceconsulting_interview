@@ -1,3 +1,6 @@
+# 역할: Git index를 API 전송 형식으로 내보내기
+# 실행: aws-snapshot.sh → WSL
+# 입출력·영향: 검토한 index → .local/github-export.json; 민감 파일·키 패턴 차단
 """Export the reviewed public Git index for the connected GitHub Git-data API."""
 import json
 import pathlib

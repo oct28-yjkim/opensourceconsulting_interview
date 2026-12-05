@@ -1,3 +1,6 @@
+# 역할: Bastion·노드 관리 환경 설정
+# 실행: aws-runtime.sh의 Ansible, WSL에서 실행
+# 입출력·영향: bootstrap inventory·키 → 패키지·SSH 신뢰·kubeconfig·RBD 모듈 준비
 ---
 - import_playbook: lvm-guard.yml
 

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: 실제 AWS 자원과 Terraform 차이 점검
+# 실행: AWS 인증된 WSL
+# 입출력·영향: state·AWS API → 계획·보안그룹·볼륨·CPU credit 보고서; 차이가 있으면 실패
 set -euo pipefail
 umask 077
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

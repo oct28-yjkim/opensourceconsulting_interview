@@ -1,3 +1,6 @@
+# 역할: 빈 볼륨 초기화와 재실행 보존 검사
+# 실행: Bastion의 선택 검사
+# 입출력·영향: Git seed 코드·임시 emptyDir Job → 샘플과 기존 파일 보존 확인 → Job 정리
 """Exercise the Git-managed seed script on an empty temporary volume and rerun it."""
 import copy
 import json

@@ -1,3 +1,6 @@
+# 역할: 이력서 로그인·파일·권한 검사
+# 실행: verify-lab --deep 또는 publish → Bastion
+# 입출력·영향: 공개 URL·개인 state → 인증·해시·권한 확인; 네트워크 차단 검사 Job 생성 후 정리
 """Check the real HTTPS/OIDC flow, authorization, GitOps and read-only storage."""
 import hashlib
 import http.cookiejar

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: worker2 EC2 상태·콘솔 로그 조회
+# 실행: AWS 인증된 WSL
+# 입출력·영향: Terraform 출력·AWS API → .local/worker2-console.log; 재부팅 없음
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 python3 - <<'PY'

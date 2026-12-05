@@ -1,3 +1,6 @@
+# 역할: DNS와 노드 간 Pod 통신 검사
+# 실행: Bastion의 선택 검사
+# 입출력·영향: 임시 Pod/Job 생성 → DNS·통신 검사 → 정리; 조회 전용 아님
 """Exercise DNS and cross-node Pod traffic with temporary isolated resources."""
 import importlib.util
 import json

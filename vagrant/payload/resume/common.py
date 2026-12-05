@@ -1,3 +1,6 @@
+# 역할: 원격 명령·Kubernetes 대기 함수
+# 실행: AWS 검사·게시 도구가 import
+# 입출력·영향: platform 모듈·lab → 공통 함수 제공; 독립 실행 명령이 아님
 import importlib.util
 import pathlib
 import json

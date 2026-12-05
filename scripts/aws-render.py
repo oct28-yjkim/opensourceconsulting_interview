@@ -1,3 +1,6 @@
+# 역할: AWS 접속·inventory·실행값 생성
+# 실행: aws-cluster.sh → WSL
+# 입출력·영향: Terraform 출력 → inventory/aws/hosts.yaml·ssh_config·aws-lab.json; 로컬 파일 갱신
 """Render isolated AWS inventory and public configuration from Terraform output."""
 import json
 import os

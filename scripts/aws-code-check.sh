@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# 역할: 소스·렌더링·테스트 검사
+# 실행: 도구·inventory·Terraform 출력이 준비된 WSL
+# 입출력·영향: 소스 → payload 갱신·Python 테스트·Terraform mock test·Git 제외 검사; 시스템 Python에도 yaml 필요
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
