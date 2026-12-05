@@ -91,6 +91,8 @@ GitOps 설치 정의는 [상위 Application](gitops/bootstrap/templates/applicat
 
 이 자동 설치 경로는 Vagrant 기준이다. AWS는 별도 브랜치의 기존 설치를 유지한다. 플랫폼 차트의 주소·포트·디스크 입력은 분리했지만, AWS 적용에는 관리 경로 제한과 공인 인증서 갱신을 포함한 별도 검증이 필요하다.
 
+현재 Vagrant에서 `lab bootstrap` 전환과 세 Application의 Synced·Healthy, 설정 Job 성공을 확인했다. 전후 PVC 식별자·Ceph FSID·이력서 해시·DB 계정 수·비밀번호가 같았으며 로그인·PDF 열람과 Prometheus 수집도 확인했다. 빈 임시 볼륨에서 샘플 초기화·기존 파일 보존도 검사했다. VM을 삭제하고 처음부터 다시 만드는 전체 재설치는 수행하지 않았다.
+
 ## 접속과 점검
 
 기본 주소는 **https://192.168.56.11:8443**이며 현재 PC에서 접근하는 host-only 주소다. 인터넷에 공개된 주소가 아니다.

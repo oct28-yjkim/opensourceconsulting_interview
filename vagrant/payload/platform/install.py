@@ -252,8 +252,11 @@ def checked_disk():
                    (PAYLOAD/'resume/check-ceph-disk.py').read_text(),capture=True).strip()
     if not disk.startswith('/dev/disk/by-id/ata-VBOX_HARDDISK_VB'):
         raise RuntimeError('Unexpected Ceph disk; refusing to install')
-    for node in ['worker1','worker2']:
-        command(ssh+['vagrant@'+LAB['nodes'][node]['ip'],'sudo modprobe rbd'])
+    for node in ['cp1','worker1','worker2']:
+        target='vagrant@'+LAB['nodes'][node]['ip']
+        command(ssh+[target,'sudo bash -s'],(PAYLOAD/'time-sync.sh').read_text())
+        if node!='cp1':
+            command(ssh+[target,'sudo modprobe rbd'])
     return disk
 
 
@@ -275,8 +278,8 @@ def wait_application(name, seconds=2400):
 
 def main():
     command(['sudo','bash',str(PAYLOAD/'time-sync.sh')])
-    kubectl('wait','nodes','--all','--for=condition=Ready','--timeout=120s')
     disk=checked_disk()
+    kubectl('wait','nodes','--all','--for=condition=Ready','--timeout=120s')
     # 이전 DB를 다른 PVC로 조용히 바꾸지 않는다.
     current=kubectl('-n','keycloak','get','statefulset','postgres','--ignore-not-found','-o','json',capture=True)
     if current.strip():
