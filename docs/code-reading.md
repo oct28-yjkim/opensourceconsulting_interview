@@ -72,6 +72,7 @@
 |---|---|
 | [README.md](../README.md) | 구조·설치·접속·점검·종료 절차 |
 | [docs/code-reading.md](code-reading.md) | 이 읽기 안내와 파일 목록 |
+| [docs/resume-presentation.md](resume-presentation.md) | 면접 제출용 구성도·URL·계정·구축의견 및 환경 비교 |
 | [.gitignore](../.gitignore) | 실제 이력서·키·VM 데이터가 Git에 들어가지 않게 제외 |
 | [.gitattributes](../.gitattributes) | Windows/Linux 줄바꿈 차이로 스크립트가 깨지는 것 방지 |
 | [apps/resume/index.html](../apps/resume/index.html) | 새 설치에서 보여줄 공개 샘플 |

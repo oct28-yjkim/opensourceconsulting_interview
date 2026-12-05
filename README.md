@@ -107,6 +107,8 @@ kubectl -n resume logs <Pod이름> --tail=50
 
 VM 종료는 `lab halt`, 다시 시작은 `lab up`이다. `.vagrant`, `.generated`, VM 디스크를 지우면 접속 정보나 데이터를 잃을 수 있다. Bastion의 비밀번호·인증서는 `~/.local/share/interview-lab/web`에 있다. 정기 외부 백업과 자동 인증서 갱신은 구현하지 않았다.
 
-Ceph·PG·진입점은 단일 구성이라 해당 노드 장애 시 서비스가 멈출 수 있다. 이 저장소는 로컬 실습 범위다. AWS 설계와 이전 작업 기록은 [백업 브랜치](https://github.com/oct28-yjkim/opensourceconsulting_interview/tree/codex/backup-before-minimal-20261205)에 보존한다.
+Ceph·PG·진입점은 단일 구성이라 해당 노드 장애 시 서비스가 멈출 수 있다. 이 저장소는 로컬 실습 범위다. 이전 구성과 작업 기록은 [백업 브랜치](https://github.com/oct28-yjkim/opensourceconsulting_interview/tree/codex/backup-before-minimal-20261205)에 보존한다.
 
 각 파일이 왜 필요한지와 코드를 읽는 순서는 [코드 읽기](docs/code-reading.md)를 따른다.
+
+면접 제출용 물리·논리 구성도, URL, ServiceAccount와 Vagrant·AWS 비교는 [구축 발표 문서](docs/resume-presentation.md)에 정리했다.
