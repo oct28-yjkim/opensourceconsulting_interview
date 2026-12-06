@@ -17,7 +17,7 @@ Ceph는 worker1의 별도 20 GiB 디스크에 세 데이터 볼륨을 저장합�
 
 AWS는 단일 가용 영역의 공인 서브넷에 배치합니다. EC2마다 공인 IP가 있으며 Bastion·worker1은 고정 EIP를 사용합니다. 보안 그룹은 worker1의 80/443과 관리자 IP에서 Bastion으로 들어오는 SSH만 외부에 허용합니다.
 
-## 논리 구성
+## Kubernetes 논리 구성
 
 ```mermaid
 flowchart LR
