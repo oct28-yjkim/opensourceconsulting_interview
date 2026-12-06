@@ -73,12 +73,14 @@ git push origin main
 
 현재 공개 주소는 [README 접속 안내](../README.md#접속)에 있습니다.
 
-| 화면 | 접속 |
-|---|---|
-| 이력서 | `https://공인IP/` |
-| Argo CD | `https://공인IP/argocd/` |
-| Keycloak 관리 | 아래 터널 실행 후 `http://127.0.0.1:18081/auth/admin/master/console/` |
-| Ceph Dashboard | 아래 터널 실행 후 `http://127.0.0.1:17000/ceph-dashboard/` |
+| 화면 | 접속 | 계정 |
+|---|---|---|
+| 이력서 | `https://공인IP/` | `viewer` |
+| Argo CD | `https://공인IP/argocd/` → Keycloak 로그인 | `operator` |
+| Keycloak 관리 | 아래 터널 실행 후 `http://127.0.0.1:18081/auth/admin/master/console/` | `lab-admin` |
+| Ceph Dashboard | 아래 터널 실행 후 `http://127.0.0.1:17000/ceph-dashboard/` | `admin` |
+
+EC2를 기동한 상태에서 접속합니다. Argo CD의 로컬 `admin`은 SSO 장애 시 사용합니다. 비밀번호는 비공개 문서로 별도 전달하며, 관리 화면은 SSH 키와 허용된 관리자 IP가 필요합니다.
 
 ```bash
 ./scripts/lab.sh aws keycloak-tunnel    # 별도 터미널에서 실행, Ctrl+C로 종료
