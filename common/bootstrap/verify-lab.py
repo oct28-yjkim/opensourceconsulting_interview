@@ -143,6 +143,7 @@ def platform():
         vip = LAB['service_network']['vip']
         service = get('service', 'cilium-gateway-platform', 'platform-gateway')
         require(service['spec']['type'] == 'LoadBalancer', 'Gateway must use a LoadBalancer Service')
+        require(LAB['service_network']['cidr'] in service['spec'].get('loadBalancerSourceRanges', []), 'Gateway source ranges must include the service LAN')
         require(service['spec'].get('allocateLoadBalancerNodePorts') is False, 'Gateway must not allocate NodePorts')
         require(not any(p.get('nodePort') for p in service['spec']['ports']), 'Unexpected NodePort exposure')
         require(service['spec'].get('externalTrafficPolicy') == 'Cluster', 'L2 LB requires Cluster traffic policy')

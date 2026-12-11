@@ -93,10 +93,12 @@ case "$action" in
   reload)
     assert_runtime; stage; vg validate
     if (( $# == 0 )); then set -- worker1 worker2; fi
-    vg reload "$@" --provision-with service-network
-    if [[ -n "${windows_home:-}" ]]; then
-      python3 environments/vagrant/cpu-online.py "$runtime"
-    fi ;;
+    for node in "$@"; do
+      vg reload "$node" --provision-with service-network
+      if [[ -n "${windows_home:-}" ]]; then
+        python3 environments/vagrant/cpu-online.py "$runtime" "$node"
+      fi
+    done ;;
 
   status) assert_runtime; vg status ;;
   ssh) assert_runtime; if (( $# )); then vg ssh "$@"; else vg ssh bastion; fi ;;

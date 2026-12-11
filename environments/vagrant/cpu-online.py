@@ -13,7 +13,10 @@ def guest(name, command):
     return subprocess.check_output(['vagrant', 'ssh', name, '-c', command], cwd=runtime, text=True).strip()
 
 
-for name, node in lab['nodes'].items():
+selected = sys.argv[2:] or list(lab['nodes'])
+assert all(name in lab['nodes'] for name in selected), 'Unknown lab node'
+for name in selected:
+    node = lab['nodes'][name]
     previous_online = int(guest(name, 'nproc'))
     machine = str(uuid.UUID((runtime / '.vagrant/machines' / name / 'virtualbox/id').read_text().strip()))
     # present에는 연결됐지만 offline인 CPU도 포함된다. 이미 연결된 CPU는 다시 추가하지 않는다.

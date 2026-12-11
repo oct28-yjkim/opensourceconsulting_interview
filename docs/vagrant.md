@@ -104,7 +104,7 @@ VM의 기본 NAT NIC는 외부 다운로드, `eth1`의 `192.168.56.0/24`는 노�
 
 Cilium LB IPAM이 Gateway의 LoadBalancer Service에 `.57.100`을 할당하고 L2 Announcement가 `eth2`에서 ARP에 응답합니다. Gateway는 hostNetwork를 사용하지 않으며 `externalTrafficPolicy: Cluster`, `allocateLoadBalancerNodePorts: false`입니다. VIP당 한 Worker가 유입을 받고 Envoy가 TLS를 종료해 HTTPRoute의 백엔드 Pod로 전달합니다.
 
-`service-network.sh`의 전용 nftables netdev 테이블은 서비스 NIC에서 ARP와 VIP:443만 허용합니다. 노드 NIC로 들어오는 VIP 및 기존 8443/NodePort 우회 접속을 차단합니다. Kubernetes가 관리하는 방화벽 테이블은 수정하거나 초기화하지 않습니다.
+`service-network.sh`의 전용 nftables netdev 테이블은 서비스 NIC에서 ARP와 VIP:443만 허용합니다. 노드 NIC의 기존 8443/NodePort 접근도 제한합니다. Cilium의 `loadBalancerSourceRanges`는 서비스망과 클러스터 내부 Pod·노드만 허용하여, 노드망의 PC/Bastion에서 VIP로 우회하는 접속도 제한합니다. Kubernetes가 관리하는 방화벽 테이블은 수정하거나 초기화하지 않습니다.
 
 Bastion에는 서비스 NIC를 붙이지 않습니다. bootstrap/check는 실행 시간 동안만 localhost CONNECT 프록시와 Worker 경유 SSH 터널을 사용해 VIP를 검증합니다. 브라우저·tcpdump 검증은 PC에서 서비스망으로 직접 요청하며 이 관리용 터널을 거치지 않습니다.
 
@@ -118,3 +118,7 @@ Bastion에는 서비스 NIC를 붙이지 않습니다. bootstrap/check는 실행
 ```
 
 Windows/Hyper-V 환경에서는 1 CPU로 부팅한 후 CPU를 연결합니다. 기존 클러스터의 kubelet은 CPU 연결 후 재시작해 용량을 다시 읽도록 합니다.
+
+로컬 접속의 클라이언트는 Windows PC입니다. Windows Host-only 어댑터 `192.168.57.1/24`와 워커의 `eth2`가 같은 가상 스위치에 연결되며, 브라우저 주소는 `https://192.168.57.100`입니다. 공유기 포트 포워딩 없이 Windows에서 직접 접속합니다. 새 Host-only 어댑터 생성 시 Windows UAC 승인이 필요할 수 있습니다.
+
+기존 클러스터에서 Cilium 설정만 다시 적용할 때는 `./scripts/lab.sh vagrant cluster --tags download,cilium,node-label`을 사용할 수 있습니다. 재부팅으로 `/tmp/releases`가 지워질 수 있으므로 `download` 태그도 포함합니다.
