@@ -110,40 +110,58 @@ def ensure_certificates():
         assert x509.IPAddress(ipaddress.ip_address(urllib.parse.urlsplit(BASE).hostname)) in certificate.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
         (STATE / 'ca.crt').write_bytes(pathlib.Path(ssl.get_default_verify_paths().cafile).read_bytes())
         return
-    cert_path = STATE / 'gateway.crt'
-    if cert_path.exists():
-        cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
-        assert cert.not_valid_after_utc > dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=1), \
-            'Gateway certificate expires soon; renew certificates before continuing'
-        assert x509.IPAddress(ipaddress.ip_address(EDGE)) in cert.extensions.get_extension_for_class(
-            x509.SubjectAlternativeName).value, 'Gateway IP changed; reissue certificate'
-        return
-    assert not (STATE / 'ca.key').exists(), 'Incomplete certificate state; inspect before replacing'
+    # Address migration renews only the leaf certificate, retaining the trusted CA.
+    hostname = urllib.parse.urlsplit(BASE).hostname
+    try:
+        address = x509.IPAddress(ipaddress.ip_address(hostname))
+    except ValueError:
+        address = x509.DNSName(hostname)
     now = dt.datetime.now(dt.timezone.utc)
-    ca_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'Interview Vagrant Local CA')])
-    ca = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
-          .public_key(ca_key.public_key()).serial_number(x509.random_serial_number())
-          .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=365))
-          .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
-          .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
-          .sign(ca_key, hashes.SHA256()))
+    cert_path, key_path = STATE / 'gateway.crt', STATE / 'gateway.key'
+    if cert_path.exists() and key_path.exists():
+        cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
+        if cert.not_valid_after_utc > now + dt.timedelta(days=1) and address in cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value:
+            return
+    ca_path, ca_key_path = STATE / 'ca.crt', STATE / 'ca.key'
+    assert ca_path.exists() == ca_key_path.exists(), 'Incomplete CA state; restore before renewing'
+    if ca_path.exists():
+        ca = x509.load_pem_x509_certificate(ca_path.read_bytes())
+        ca_key = serialization.load_pem_private_key(ca_key_path.read_bytes(), password=None)
+        assert ca.not_valid_after_utc > now + dt.timedelta(days=2), 'Local CA needs renewal'
+        assert ca.public_key().public_numbers() == ca_key.public_key().public_numbers(), 'CA key mismatch'
+    else:
+        assert not cert_path.exists() and not key_path.exists(), 'Leaf exists without its CA; restore CA state'
+        ca_key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'Interview Vagrant Local CA')])
+        ca = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
+              .public_key(ca_key.public_key()).serial_number(x509.random_serial_number())
+              .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=365))
+              .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+              .add_extension(x509.KeyUsage(False, False, False, False, False, True, True, False, False), critical=True)
+              .sign(ca_key, hashes.SHA256()))
+        private_write(ca_key_path, ca_key.private_bytes(serialization.Encoding.PEM,
+                      serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode())
+        ca_path.write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+    if cert_path.exists() or key_path.exists():
+        history = STATE / 'certificate-history' / now.strftime('%Y%m%dT%H%M%S%fZ')
+        history.mkdir(parents=True, mode=0o700)
+        for old in (cert_path, key_path):
+            if old.exists():
+                private_write(history / old.name, old.read_text())
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     leaf = (x509.CertificateBuilder()
-            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, EDGE)]))
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)]))
             .issuer_name(ca.subject).public_key(key.public_key()).serial_number(x509.random_serial_number())
-            .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=90))
+            .not_valid_before(now - dt.timedelta(minutes=5))
+            .not_valid_after(min(now + dt.timedelta(days=90), ca.not_valid_after_utc))
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
-            .add_extension(x509.SubjectAlternativeName([
-                x509.IPAddress(ipaddress.ip_address(EDGE)), x509.IPAddress(ipaddress.ip_address('127.0.0.1')),
+            .add_extension(x509.SubjectAlternativeName([address, x509.IPAddress(ipaddress.ip_address('127.0.0.1')),
                 x509.DNSName('localhost')]), critical=False)
             .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
             .add_extension(x509.KeyUsage(True, False, True, False, False, False, False, False, False), critical=True)
             .sign(ca_key, hashes.SHA256()))
-    for path, obj in [('ca.key', ca_key), ('gateway.key', key)]:
-        private_write(STATE / path, obj.private_bytes(serialization.Encoding.PEM,
-                      serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode())
-    (STATE / 'ca.crt').write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+    private_write(key_path, key.private_bytes(serialization.Encoding.PEM,
+                  serialization.PrivateFormat.PKCS8, serialization.NoEncryption()).decode())
     cert_path.write_bytes(leaf.public_bytes(serialization.Encoding.PEM))
 
 
@@ -297,13 +315,16 @@ def projects():
                             for n in ['rook-ceph','keycloak','platform-gateway','argocd']],
             'clusterResourceWhitelist':[{'group':g,'kind':k} for g,k in [
                 ('apiextensions.k8s.io','CustomResourceDefinition'),('rbac.authorization.k8s.io','ClusterRole'),
-                ('rbac.authorization.k8s.io','ClusterRoleBinding'),('storage.k8s.io','StorageClass')]],
+                ('rbac.authorization.k8s.io','ClusterRoleBinding'),('storage.k8s.io','StorageClass'),
+                ('cilium.io','CiliumLoadBalancerIPPool'),('cilium.io','CiliumL2AnnouncementPolicy'),
+                ('gateway.networking.k8s.io','GatewayClass')]],
             'namespaceResourceWhitelist':[{'group':g,'kind':k} for g,k in [
                 ('','Pod'),('apps','ReplicaSet'),
                 ('','Service'),('','ConfigMap'),('','ServiceAccount'),('','PersistentVolumeClaim'),
                 ('apps','Deployment'),('apps','StatefulSet'),('apps','DaemonSet'),('batch','Job'),('batch','CronJob'),
                 ('rbac.authorization.k8s.io','Role'),('rbac.authorization.k8s.io','RoleBinding'),
                 ('networking.k8s.io','NetworkPolicy'),('cilium.io','CiliumNetworkPolicy'),
+                ('cilium.io','CiliumGatewayClassConfig'),
                 ('gateway.networking.k8s.io','Gateway'),('gateway.networking.k8s.io','HTTPRoute'),
                 ('ceph.rook.io','CephCluster'),('ceph.rook.io','CephBlockPool'),
                 ('csi.ceph.io','Driver'),('csi.ceph.io','OperatorConfig')]]},

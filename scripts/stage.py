@@ -27,6 +27,19 @@ def stage(environment, target=None):
     assert lab['environment'] == environment and lab['nodes']['worker1']['ip'] == values['edgeIP']
     if environment == 'aws':
         assert url.hostname == lab['public_ip'], 'Set environments/aws/values.yaml baseURL to the Terraform EIP, commit and push before bootstrap'
+    elif values.get('loadBalancer', {}).get('enabled'):
+        network = lab['service_network']
+        assert url.hostname == values['loadBalancer']['address'] == network['vip']
+        assert values['loadBalancer']['poolStart'] == network['pool_start']
+        assert values['loadBalancer']['poolStop'] == network['pool_stop']
+        assert values['loadBalancer']['interface'] == network['interface']
+        import ipaddress
+        subnet = ipaddress.ip_network(network['cidr'])
+        for name in ('worker1', 'worker2'):
+            assert ipaddress.ip_address(lab['nodes'][name]['service_ip']) in subnet
+            assert ipaddress.ip_address(lab['nodes'][name]['ip']) not in subnet
+        assert ipaddress.ip_address(network['pool_start']) <= ipaddress.ip_address(network['vip']) <= ipaddress.ip_address(network['pool_stop'])
+        assert all(network['vip'] != node.get('service_ip') for node in lab['nodes'].values())
     else:
         assert url.hostname == values['edgeIP']
     expected = set()

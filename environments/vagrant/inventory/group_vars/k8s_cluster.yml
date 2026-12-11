@@ -1,0 +1,13 @@
+---
+# Node identity/Pod VXLAN stays on eth1; only service VIP ARP uses eth2.
+interview_cilium_override:
+  gatewayAPI:
+    hostNetwork:
+      enabled: false
+  l2announcements:
+    enabled: true
+  devices: [eth1, eth2]
+  directRoutingDevice: eth1
+  k8sClientRateLimit:
+    qps: 20
+    burst: 40

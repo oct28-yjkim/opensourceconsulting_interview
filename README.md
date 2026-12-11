@@ -19,7 +19,7 @@ Bastion 1대와 Kubernetes 노드 3대(Control Plane 1대·Worker 2대)를 사�
 
 | 환경 | 이력서 | Argo CD |
 |---|---|---|
-| Vagrant | [이력서 열기](https://192.168.56.11:8443/) | [배포 화면](https://192.168.56.11:8443/argocd/) |
+| Vagrant | [이력서 열기](https://192.168.57.100/) | [배포 화면](https://192.168.57.100/argocd/) |
 | AWS | [이력서 열기](https://15.164.106.100/) | [배포 화면](https://15.164.106.100/argocd/) |
 
 이력서는 `viewer`, Argo CD의 Keycloak 로그인은 `operator` 계정을 사용합니다. 비밀번호는 별도로 전달합니다. Vagrant는 현재 PC의 host-only 네트워크에서 접속하며, AWS 관리 화면의 SSH 터널은 [AWS 접속 안내](docs/aws.md#5-접속과-게시)를 따릅니다.

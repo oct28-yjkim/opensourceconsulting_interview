@@ -139,6 +139,19 @@ def platform():
     gateway = get('gateway', 'platform', 'platform-gateway')
     require(conditions_ready(gateway, gateway.get('status', {}).get('conditions', []), ('Accepted', 'Programmed')),
             'HTTPS Gateway is not programmed')
+    if LAB.get('service_network'):
+        vip = LAB['service_network']['vip']
+        service = get('service', 'cilium-gateway-platform', 'platform-gateway')
+        require(service['spec']['type'] == 'LoadBalancer', 'Gateway must use a LoadBalancer Service')
+        require(service['spec'].get('allocateLoadBalancerNodePorts') is False, 'Gateway must not allocate NodePorts')
+        require(not any(p.get('nodePort') for p in service['spec']['ports']), 'Unexpected NodePort exposure')
+        require(service['spec'].get('externalTrafficPolicy') == 'Cluster', 'L2 LB requires Cluster traffic policy')
+        require([a.get('ip') for a in service.get('status', {}).get('loadBalancer', {}).get('ingress', [])] == [vip], 'Gateway VIP differs from the lab profile')
+        policy = get('ciliuml2announcementpolicy', 'interview-service')
+        require(policy['spec']['interfaces'] == ['^' + LAB['service_network']['interface'] + '$'], 'VIP announcement escaped the service NIC')
+        cilium = get('configmap', 'cilium-config', 'kube-system')['data']
+        require(cilium.get('enable-l2-announcements') == 'true', 'Cilium L2 announcements are disabled')
+        require(cilium.get('gateway-api-hostnetwork-enabled') == 'false', 'Host-network Gateway is still enabled')
     route('keycloak', 'keycloak')
     route('argocd', 'argocd')
     if LAB.get('environment') in ('aws','vagrant'):

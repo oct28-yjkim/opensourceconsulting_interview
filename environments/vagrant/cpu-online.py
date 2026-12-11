@@ -14,6 +14,7 @@ def guest(name, command):
 
 
 for name, node in lab['nodes'].items():
+    previous_online = int(guest(name, 'nproc'))
     machine = str(uuid.UUID((runtime / '.vagrant/machines' / name / 'virtualbox/id').read_text().strip()))
     # present에는 연결됐지만 offline인 CPU도 포함된다. 이미 연결된 CPU는 다시 추가하지 않는다.
     present = set()
@@ -27,4 +28,7 @@ for name, node in lab['nodes'].items():
                'echo 1 | sudo tee "$cpu" >/dev/null; done; '
                f'test "$(nproc)" -eq {int(node["cpus"])}')
     guest(name, command)
+    # kubelet caches CPU capacity at startup; refresh after hot-plug on an existing cluster.
+    if name != 'bastion' and previous_online != node['cpus']:
+        guest(name, 'if systemctl is-active --quiet kubelet; then sudo systemctl restart kubelet; fi')
     print(f'{name}: {node["cpus"]} CPUs online', flush=True)

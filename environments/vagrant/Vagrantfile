@@ -46,6 +46,9 @@ Vagrant.configure("2") do |config|
       end
 
       vm.vm.network "private_network", ip: node.fetch("ip")
+      if node.key?("service_ip")
+        vm.vm.network "private_network", ip: node.fetch("service_ip")
+      end
       vm.vm.network "forwarded_port", guest: 22, host: 2222, host_ip: ENV.fetch("INTERVIEW_WSL_HOST", "127.0.0.1"), auto_correct: true, id: "ssh"
       vm.vm.provider "virtualbox" do |vb|
         vb.name = "#{lab.fetch('name')}-#{name}"
@@ -67,14 +70,18 @@ Vagrant.configure("2") do |config|
         vm.vm.disk :disk, name: "#{name}-#{node.fetch('data_disk_name')}", size: "#{node.fetch('data_disk_gb')}GB"
       end
 
-      # HTTPS 진입점은 worker1이다. 이 포워딩도 Windows localhost에만 연다.
-      if name == "worker1"
+      # 구형 단일 NIC 프로필에만 localhost HTTPS 포워딩을 유지한다.
+      if name == "worker1" && !lab.key?("service_network")
         vm.vm.network "forwarded_port", guest: 8443, host: lab.fetch("host_https_port"), host_ip: "127.0.0.1", auto_correct: false, id: "https"
       end
 
       vm.vm.provision "file", source: "#{key_file}.pub", destination: "/tmp/interview-lab.pub"
       vm.vm.provision "shell", path: "scripts/common.sh", env: {"INTERVIEW_WSL" => ENV["INTERVIEW_SSH_KEY_DIR"] ? "1" : "0"}
       vm.vm.provision "shell", path: "payload/time-sync.sh"
+      if node.key?("service_ip")
+        vm.vm.provision "service-network", type: "shell", path: "scripts/service-network.sh", run: "always",
+          env: {"SERVICE_IP" => node.fetch("service_ip"), "SERVICE_VIP" => lab.fetch("service_network").fetch("vip")}
+      end
       if name == "bastion"
         vm.vm.provision "file", source: key_file, destination: "/tmp/interview-lab-private-key"
         vm.vm.provision "payload", type: "file", source: "payload/", destination: "/tmp/interview-payload"

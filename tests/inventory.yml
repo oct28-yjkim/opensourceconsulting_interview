@@ -18,7 +18,14 @@
     - ansible.builtin.assert:
         that:
           - kube_network_plugin == 'cilium'
-          - cilium_extra_values.gatewayAPI.hostNetwork.enabled
+          - cilium_extra_values.gatewayAPI.hostNetwork.enabled == (lab_environment == 'aws')
           - cilium_extra_values.gatewayAPI.hostNetwork.nodes.matchLabels['lab.interview/edge'] == 'true'
           - (cilium_extra_values.envoy is defined) == (lab_environment == 'aws')
           - lab_environment != 'aws' or 'NET_BIND_SERVICE' in cilium_extra_values.envoy.securityContext.capabilities.envoy
+
+    - ansible.builtin.assert:
+        that:
+          - cilium_extra_values.l2announcements.enabled
+          - "'eth2' in cilium_extra_values.devices"
+          - cilium_extra_values.directRoutingDevice == 'eth1'
+      when: lab_environment == 'vagrant'

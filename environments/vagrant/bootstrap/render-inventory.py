@@ -13,6 +13,9 @@ def inventory(lab):
                     'access_ip': nodes[name]['ip']} for name in ('cp1', 'worker1', 'worker2')}
     hosts['worker1']['node_labels'] = {'lab.interview/edge': 'true', 'lab.interview/storage': 'true'}
     hosts['worker2']['node_labels'] = {'lab.interview/application': 'true'}
+    if lab.get('service_network'):
+        for name in ('worker1', 'worker2'):
+            hosts[name]['node_labels']['lab.interview/lb-advertiser'] = 'true'
     return {'all': {'hosts': hosts, 'vars': {
         # --become on the playbook respects tasks that explicitly disable sudo.
         'ansible_user': 'vagrant',

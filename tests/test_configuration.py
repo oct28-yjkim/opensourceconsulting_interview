@@ -34,6 +34,49 @@ class ConfigurationContract(unittest.TestCase):
             self.assertTrue((runtime/'resume/gitops/index.html').is_file())
             self.assertTrue((runtime/'resume/gitops/seed.yaml').is_file())
 
+    def test_vagrant_lb_has_separate_vip_and_no_nodeports(self):
+        objects=render('platform','vagrant')
+        pool=next(o for o in objects if o['kind']=='CiliumLoadBalancerIPPool')
+        self.assertEqual(pool['spec']['blocks'],[{'start':'192.168.57.100','stop':'192.168.57.119'}])
+        policy=next(o for o in objects if o['kind']=='CiliumL2AnnouncementPolicy')
+        self.assertEqual(policy['spec']['interfaces'],['^eth2$'])
+        self.assertEqual(policy['spec']['nodeSelector']['matchLabels'],{'lab.interview/lb-advertiser':'true'})
+        config=next(o for o in objects if o['kind']=='CiliumGatewayClassConfig')
+        self.assertFalse(config['spec']['service']['allocateLoadBalancerNodePorts'])
+        self.assertEqual(config['spec']['service']['externalTrafficPolicy'],'Cluster')
+        gateway=next(o for o in objects if o['kind']=='Gateway')
+        self.assertEqual(gateway['spec']['addresses'],[{'type':'IPAddress','value':'192.168.57.100'}])
+        aws=render('platform','aws')
+        self.assertFalse(any(o['kind'] in ['CiliumLoadBalancerIPPool','CiliumL2AnnouncementPolicy','CiliumGatewayClassConfig'] for o in aws))
+        self.assertEqual(next(o for o in aws if o['kind']=='Gateway')['spec']['gatewayClassName'],'cilium')
+
+    def test_vip_certificate_migration_keeps_trusted_ca(self):
+        from cryptography import x509
+        import ipaddress
+        spec=importlib.util.spec_from_file_location('stage_for_cert', ROOT/'scripts/stage.py')
+        stage=importlib.util.module_from_spec(spec);spec.loader.exec_module(stage)
+        with tempfile.TemporaryDirectory() as directory:
+            runtime=Path(directory)/'payload'
+            with contextlib.redirect_stdout(io.StringIO()):stage.stage('vagrant',runtime)
+            spec=importlib.util.spec_from_file_location('install_for_cert',runtime/'platform/install.py')
+            module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+            module.STATE=Path(directory)/'state';module.STATE.mkdir()
+            module.BASE='https://192.168.56.11:8443'
+            module.ensure_certificates()
+            ca=(module.STATE/'ca.crt').read_bytes();ca_key=(module.STATE/'ca.key').read_bytes()
+            old_leaf=(module.STATE/'gateway.crt').read_bytes()
+            module.BASE='https://192.168.57.100'
+            module.ensure_certificates()
+            self.assertEqual((module.STATE/'ca.crt').read_bytes(),ca)
+            self.assertEqual((module.STATE/'ca.key').read_bytes(),ca_key)
+            new_leaf=(module.STATE/'gateway.crt').read_bytes()
+            self.assertNotEqual(new_leaf,old_leaf)
+            sans=x509.load_pem_x509_certificate(new_leaf).extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+            self.assertIn(x509.IPAddress(ipaddress.ip_address('192.168.57.100')),sans)
+            self.assertNotIn(x509.IPAddress(ipaddress.ip_address('192.168.56.11')),sans)
+            module.ensure_certificates()
+            self.assertEqual((module.STATE/'gateway.crt').read_bytes(),new_leaf)
+
     def test_environment_is_required_for_parent(self):
         result = subprocess.run([str(ROOT/'.tools/bin/helm'),'template',str(ROOT/'gitops/bootstrap'),
             '--set','cephDisk=/dev/test'],capture_output=True,text=True)

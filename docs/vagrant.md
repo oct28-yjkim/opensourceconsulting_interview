@@ -59,10 +59,10 @@ WSL 기본 실행 폴더는 `C:\Users\사용자\AppData\Local\InterviewLab\vagra
 
 | 화면 | 기본 주소 |
 |---|---|
-| 이력서 | https://192.168.56.11:8443/ |
-| Argo CD | https://192.168.56.11:8443/argocd/ |
-| Keycloak 관리 | https://192.168.56.11:8443/auth/admin/master/console/ |
-| Ceph Dashboard | https://192.168.56.11:8443/ceph-dashboard/ |
+| 이력서 | https://192.168.57.100/ |
+| Argo CD | https://192.168.57.100/argocd/ |
+| Keycloak 관리 | https://192.168.57.100/auth/admin/master/console/ |
+| Ceph Dashboard | https://192.168.57.100/ceph-dashboard/ |
 
 `bootstrap`이 받은 계정 정보는 `.local/vagrant/access/web-access.json`에 있습니다. 다시 받으려면 `./scripts/lab.sh vagrant access`를 실행합니다. 비밀번호는 Git에 넣지 않습니다.
 
@@ -97,3 +97,24 @@ mkdir -p .local/vagrant/resume-content
 ```
 
 삭제 후 2~5단계를 다시 실행합니다. 새 비밀번호를 확인하고, 보관한 실제 이력서를 `publish`로 게시합니다. 이전 DB와 계정은 자동 복원하지 않습니다.
+
+## 서비스 LoadBalancer 네트워크
+
+VM의 기본 NAT NIC는 외부 다운로드, `eth1`의 `192.168.56.0/24`는 노드·관리 통신에 사용합니다. Worker 두 대만 `eth2`를 추가해 `192.168.57.0/24` 서비스망에 연결합니다. PC의 해당 Host-only 어댑터는 `.57.1`, Worker의 NIC는 `.57.11`/`.57.12`이며 VIP 풀 `.57.100–119`와 겹치지 않습니다. 서비스망 DHCP는 사용하지 않습니다.
+
+Cilium LB IPAM이 Gateway의 LoadBalancer Service에 `.57.100`을 할당하고 L2 Announcement가 `eth2`에서 ARP에 응답합니다. Gateway는 hostNetwork를 사용하지 않으며 `externalTrafficPolicy: Cluster`, `allocateLoadBalancerNodePorts: false`입니다. VIP당 한 Worker가 유입을 받고 Envoy가 TLS를 종료해 HTTPRoute의 백엔드 Pod로 전달합니다.
+
+`service-network.sh`의 전용 nftables netdev 테이블은 서비스 NIC에서 ARP와 VIP:443만 허용합니다. 노드 NIC로 들어오는 VIP 및 기존 8443/NodePort 우회 접속을 차단합니다. Kubernetes가 관리하는 방화벽 테이블은 수정하거나 초기화하지 않습니다.
+
+Bastion에는 서비스 NIC를 붙이지 않습니다. bootstrap/check는 실행 시간 동안만 localhost CONNECT 프록시와 Worker 경유 SSH 터널을 사용해 VIP를 검증합니다. 브라우저·tcpdump 검증은 PC에서 서비스망으로 직접 요청하며 이 관리용 터널을 거치지 않습니다.
+
+기존 VM 전환은 DB·이력서·인증정보를 검증 백업한 후 진행합니다. `reload worker1 worker2`는 디스크를 재생성하지 않고 서비스 NIC와 정책을 적용합니다. 이후 `cluster`로 Cilium 설정을 반영하고 `bootstrap`으로 GitOps 리소스를 적용합니다. GatewayClass 변경 시 기존 Gateway 리소스의 일회성 재생성이 필요할 수 있으나 PVC는 삭제하지 않습니다. VIP 변경에 따른 서버 인증서는 기존 CA로 재발급하며 비밀번호는 유지합니다.
+
+```bash
+./scripts/lab.sh vagrant reload worker1 worker2
+./scripts/lab.sh vagrant cluster
+./scripts/lab.sh vagrant bootstrap
+./scripts/lab.sh vagrant check --deep
+```
+
+Windows/Hyper-V 환경에서는 1 CPU로 부팅한 후 CPU를 연결합니다. 기존 클러스터의 kubelet은 CPU 연결 후 재시작해 용량을 다시 읽도록 합니다.

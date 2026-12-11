@@ -14,12 +14,14 @@
       "cpus": 2,
       "memory_mb": 8192,
       "data_disk_gb": 20,
-      "data_disk_name": "ceph-raw"
+      "data_disk_name": "ceph-raw",
+      "service_ip": "192.168.57.11"
     },
     "worker2": {
       "ip": "192.168.56.12",
       "cpus": 2,
-      "memory_mb": 6144
+      "memory_mb": 6144,
+      "service_ip": "192.168.57.12"
     },
     "bastion": {
       "ip": "192.168.56.5",
@@ -30,5 +32,12 @@
   "environment": "vagrant",
   "ssh_user": "vagrant",
   "ssh_key": "/home/vagrant/.ssh/interview-lab",
-  "public_management": true
+  "public_management": true,
+  "service_network": {
+    "cidr": "192.168.57.0/24",
+    "interface": "eth2",
+    "vip": "192.168.57.100",
+    "pool_start": "192.168.57.100",
+    "pool_stop": "192.168.57.119"
+  }
 }

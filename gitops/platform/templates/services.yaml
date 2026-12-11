@@ -193,7 +193,7 @@ spec:
     - fromEndpoints: [{matchLabels: {app: identity-configure}}]
       toPorts: [{ports: [{port: '8080', protocol: TCP}]}]
 ---
-# worker1의 8443에서 TLS를 종료한다. platform-tls Secret의 인증서를 사용한다.
+# 환경별 Gateway 진입점에서 TLS를 종료한다. platform-tls Secret을 사용한다.
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -202,7 +202,15 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "25"
 spec:
-  gatewayClassName: cilium
+  gatewayClassName: {{ ternary "interview-service" "cilium" .Values.loadBalancer.enabled }}
+{{- if .Values.loadBalancer.enabled }}
+  addresses:
+    - type: IPAddress
+      value: {{ .Values.loadBalancer.address | quote }}
+  infrastructure:
+    labels:
+      lab.interview/service-lb: "true"
+{{- end }}
   listeners:
     - name: https
       protocol: HTTPS

@@ -59,7 +59,7 @@ stage() {
 }
 sync_runtime() { stage; vg provision bastion --provision-with payload,refresh-payload; }
 remote_python() {
-  local command='/opt/interview/.venv/bin/python' arg
+  local command='/opt/interview/.venv/bin/python /opt/interview/service-proxy.py' arg
   for arg in "$@"; do printf -v command '%s %q' "$command" "$arg"; done
   vg ssh bastion -c "$command"
 }
@@ -90,6 +90,14 @@ case "$action" in
     fi
     rm -f -- "$provision_pending" ;;
 
+  reload)
+    assert_runtime; stage; vg validate
+    if (( $# == 0 )); then set -- worker1 worker2; fi
+    vg reload "$@" --provision-with service-network
+    if [[ -n "${windows_home:-}" ]]; then
+      python3 environments/vagrant/cpu-online.py "$runtime"
+    fi ;;
+
   status) assert_runtime; vg status ;;
   ssh) assert_runtime; if (( $# )); then vg ssh "$@"; else vg ssh bastion; fi ;;
   halt) assert_runtime; vg halt ;;
@@ -101,7 +109,9 @@ case "$action" in
   sync) assert_runtime; sync_runtime ;;
   cluster)
     assert_runtime; sync_runtime
-    vg ssh bastion -c 'bash /opt/interview/cluster.sh' ;;
+    local_command='bash /opt/interview/cluster.sh'
+    for arg in "$@"; do printf -v local_command '%s %q' "$local_command" "$arg"; done
+    vg ssh bastion -c "$local_command" ;;
   bootstrap)
     assert_runtime; sync_runtime
     remote_python /opt/interview/platform/install.py

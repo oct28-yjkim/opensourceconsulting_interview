@@ -11,3 +11,5 @@ adminFrontendURL: ""
 cephAES256K: false
 acme:
   enabled: false
+loadBalancer:
+  enabled: false

@@ -38,9 +38,9 @@ flowchart LR
     Bastion --> API[Kubernetes API]
 ```
 
-Cilium Envoy가 HTTPS를 종료하고 HTTPRoute로 서비스에 전달합니다. hostNetwork Gateway는 worker1에서만 실행합니다. Vagrant는 로컬 CA, AWS는 공인 인증서를 사용합니다.
+Cilium Envoy가 HTTPS를 종료하고 HTTPRoute로 서비스에 전달합니다. AWS의 hostNetwork Gateway는 worker1에서 실행합니다. Vagrant는 서비스 전용 Host-only 망에서 Cilium LoadBalancer VIP `192.168.57.100`을 사용하며 두 Worker가 L2 광고 후보입니다. Vagrant는 로컬 CA, AWS는 공인 인증서를 사용합니다.
 
-AWS는 worker1 EIP의 443으로 이력서·Argo CD·로그인용 Keycloak realm을 제공합니다. Keycloak 관리자 화면과 Ceph Dashboard는 Bastion SSH 터널로만 접근합니다. Vagrant는 host-only 주소의 8443으로 네 화면에 접속합니다. 실제 주소는 [Vagrant 절차](vagrant.md)와 [AWS 절차](aws.md)에 있습니다.
+AWS는 worker1 EIP의 443으로 이력서·Argo CD·로그인용 Keycloak realm을 제공합니다. Keycloak 관리자 화면과 Ceph Dashboard는 Bastion SSH 터널로만 접근합니다. Vagrant는 서비스 VIP의 443으로 네 화면에 접속합니다. 노드·관리망 `192.168.56.0/24`와 서비스망 `192.168.57.0/24`는 서로 다른 가상 네트워크이며, 서비스 NIC에서 SSH/API/NodePort 접근을 차단합니다. 실제 주소는 [Vagrant 절차](vagrant.md)와 [AWS 절차](aws.md)에 있습니다.
 
 ## 설치 책임과 순서
 

@@ -1,0 +1,55 @@
+{{- if .Values.loadBalancer.enabled }}
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: interview-service
+  annotations: {argocd.argoproj.io/sync-wave: "20"}
+spec:
+  blocks:
+    - start: {{ .Values.loadBalancer.poolStart | quote }}
+      stop: {{ .Values.loadBalancer.poolStop | quote }}
+  serviceSelector:
+    matchLabels:
+      lab.interview/service-lb: "true"
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: interview-service
+  annotations: {argocd.argoproj.io/sync-wave: "20"}
+spec:
+  serviceSelector:
+    matchLabels:
+      lab.interview/service-lb: "true"
+  nodeSelector:
+    matchLabels:
+      lab.interview/lb-advertiser: "true"
+  interfaces: [{{ printf "^%s$" .Values.loadBalancer.interface | quote }}]
+  loadBalancerIPs: true
+  externalIPs: false
+---
+apiVersion: cilium.io/v2alpha1
+kind: CiliumGatewayClassConfig
+metadata:
+  name: interview-service
+  namespace: platform-gateway
+  annotations: {argocd.argoproj.io/sync-wave: "20"}
+spec:
+  service:
+    type: LoadBalancer
+    externalTrafficPolicy: Cluster
+    allocateLoadBalancerNodePorts: false
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: interview-service
+  annotations: {argocd.argoproj.io/sync-wave: "21"}
+spec:
+  controllerName: io.cilium/gateway-controller
+  parametersRef:
+    group: cilium.io
+    kind: CiliumGatewayClassConfig
+    name: interview-service
+    namespace: platform-gateway
+{{- end }}

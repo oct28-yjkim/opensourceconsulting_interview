@@ -14,7 +14,7 @@ case "$environment:$action" in
     cat <<'HELP'
 Usage: ./scripts/lab.sh {vagrant|aws} COMMAND [ARGS]
   Common: prepare, cluster, bootstrap, sync, publish, check [--deep], status, ssh, access
-  Vagrant: up, halt, destroy --confirm-lab, trust-ca
+  Vagrant: up, reload [worker1 worker2], halt, destroy --confirm-lab, trust-ca
   AWS: preflight, images, plan, apply, runtime, audit, external-check,
        ceph-tunnel, keycloak-tunnel, certificates, certificates-staging,
        certificates-renew-test, maintenance NODE, recover-cni, console
