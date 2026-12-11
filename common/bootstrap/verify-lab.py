@@ -118,9 +118,15 @@ def storage():
     sc = get('storageclass', 'rook-resume-rbd')
     require(sc.get('provisioner') == 'rook-ceph.rbd.csi.ceph.com' and sc.get('reclaimPolicy') == 'Retain',
             'Unexpected Ceph StorageClass')
-    for name in ('rook-ceph-operator', 'ceph-csi-controller-manager', 'rook-ceph.rbd.csi.ceph.com-ctrlplugin',
-                 'rook-ceph-mon-a', 'rook-ceph-mgr-a', 'rook-ceph-osd-0'):
+    for name in ('rook-ceph-operator', 'ceph-csi-controller-manager', 'rook-ceph.rbd.csi.ceph.com-ctrlplugin'):
         workload('rook-ceph', 'deployment', name)
+    deployments = get('deployments', namespace='rook-ceph')['items']
+    for app in ('rook-ceph-mon', 'rook-ceph-mgr', 'rook-ceph-osd'):
+        active = [d for d in deployments if d['metadata'].get('labels', {}).get('app') == app
+                  and d.get('spec', {}).get('replicas', 1) > 0]
+        require(active, f'No active {app} deployment')
+        for deployment in active:
+            workload('rook-ceph', 'deployment', deployment['metadata']['name'])
     workload('rook-ceph', 'daemonset', 'rook-ceph.rbd.csi.ceph.com-nodeplugin')
 
 

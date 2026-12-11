@@ -48,6 +48,27 @@ class VerificationContract(unittest.TestCase):
         with mock.patch.object(verify, 'get', return_value=obj):
             self.assertRaises(verify.CheckFailed, verify.storage)
 
+    def test_storage_follows_replaced_monitor_and_ignores_retired_one(self):
+        def read(kind, name=None, namespace=None):
+            if kind == 'cephcluster':
+                return {'status': {'phase': 'Ready', 'ceph': {'health': 'HEALTH_OK'}}}
+            if kind == 'cephblockpool':
+                return {'status': {'phase': 'Ready'}}
+            if kind == 'storageclass':
+                return {'provisioner': 'rook-ceph.rbd.csi.ceph.com', 'reclaimPolicy': 'Retain'}
+            return {'items': [
+                {'metadata': {'name': 'rook-ceph-mon-a', 'labels': {'app': 'rook-ceph-mon'}}, 'spec': {'replicas': 0}},
+                *[{'metadata': {'name': name, 'labels': {'app': app}}, 'spec': {'replicas': 1}}
+                  for app, name in [('rook-ceph-mon', 'rook-ceph-mon-b'),
+                                    ('rook-ceph-mgr', 'rook-ceph-mgr-b'),
+                                    ('rook-ceph-osd', 'rook-ceph-osd-7')]]]}
+        with mock.patch.object(verify, 'get', side_effect=read), mock.patch.object(verify, 'workload') as check:
+            verify.storage()
+        checked = {c.args[2] for c in check.call_args_list}
+        self.assertIn('rook-ceph-mon-b', checked)
+        self.assertIn('rook-ceph-osd-7', checked)
+        self.assertNotIn('rook-ceph-mon-a', checked)
+
     def test_api_reader_only_builds_get_commands(self):
         result = mock.Mock(returncode=0, stdout='{"items": []}', stderr='')
         with mock.patch.object(verify.subprocess, 'run', return_value=result) as command:

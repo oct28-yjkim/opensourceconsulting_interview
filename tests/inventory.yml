@@ -26,6 +26,8 @@
     - ansible.builtin.assert:
         that:
           - cilium_extra_values.l2announcements.enabled
+          - cilium_extra_values.rollOutCiliumPods
+          - cilium_extra_values.operator.rollOutPods
           - "'eth2' in cilium_extra_values.devices"
-          - cilium_extra_values.directRoutingDevice == 'eth1'
+          - cilium_extra_values.nodePort.directRoutingDevice == 'eth1'
       when: lab_environment == 'vagrant'

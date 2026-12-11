@@ -104,7 +104,7 @@ VM의 기본 NAT NIC는 외부 다운로드, `eth1`의 `192.168.56.0/24`는 노�
 
 Cilium LB IPAM이 Gateway의 LoadBalancer Service에 `.57.100`을 할당하고 L2 Announcement가 `eth2`에서 ARP에 응답합니다. Gateway는 hostNetwork를 사용하지 않으며 `externalTrafficPolicy: Cluster`, `allocateLoadBalancerNodePorts: false`입니다. VIP당 한 Worker가 유입을 받고 Envoy가 TLS를 종료해 HTTPRoute의 백엔드 Pod로 전달합니다.
 
-`service-network.sh`의 전용 nftables netdev 테이블은 서비스 NIC에서 ARP와 VIP:443만 허용합니다. 노드 NIC의 기존 8443/NodePort 접근도 제한합니다. Cilium의 `loadBalancerSourceRanges`는 서비스망과 클러스터 내부 Pod·노드만 허용하여, 노드망의 PC/Bastion에서 VIP로 우회하는 접속도 제한합니다. Kubernetes가 관리하는 방화벽 테이블은 수정하거나 초기화하지 않습니다.
+`service-network.sh`의 전용 nftables netdev 테이블은 서비스 NIC에서 ARP와 VIP:443 요청을 허용하고, 워커가 VIP에 접속할 때 필요한 HTTPS 응답도 해당 서비스 NIC 주소의 임시 포트로만 허용합니다. 노드 NIC로 들어오는 VIP 패킷과 기존 8443/NodePort 접근은 차단합니다. Cilium의 `loadBalancerSourceRanges`는 서비스망과 클러스터 내부 Pod·노드만 허용하여, 노드망의 PC/Bastion에서 VIP로 우회하는 접속도 제한합니다. Kubernetes가 관리하는 방화벽 테이블은 수정하거나 초기화하지 않습니다.
 
 Bastion에는 서비스 NIC를 붙이지 않습니다. bootstrap/check는 실행 시간 동안만 localhost CONNECT 프록시와 Worker 경유 SSH 터널을 사용해 VIP를 검증합니다. 브라우저·tcpdump 검증은 PC에서 서비스망으로 직접 요청하며 이 관리용 터널을 거치지 않습니다.
 
@@ -122,3 +122,67 @@ Windows/Hyper-V 환경에서는 1 CPU로 부팅한 후 CPU를 연결합니다. �
 로컬 접속의 클라이언트는 Windows PC입니다. Windows Host-only 어댑터 `192.168.57.1/24`와 워커의 `eth2`가 같은 가상 스위치에 연결되며, 브라우저 주소는 `https://192.168.57.100`입니다. 공유기 포트 포워딩 없이 Windows에서 직접 접속합니다. 새 Host-only 어댑터 생성 시 Windows UAC 승인이 필요할 수 있습니다.
 
 기존 클러스터에서 Cilium 설정만 다시 적용할 때는 `./scripts/lab.sh vagrant cluster --tags download,cilium,node-label`을 사용할 수 있습니다. 재부팅으로 `/tmp/releases`가 지워질 수 있으므로 `download` 태그도 포함합니다.
+## L2 광고와 실제 패킷 확인
+
+설정은 [Cilium inventory](../environments/vagrant/inventory/group_vars/k8s_cluster.yml), [VIP 값](../environments/vagrant/values.yaml), [GitOps LB 리소스](../gitops/platform/templates/loadbalancer.yaml)에 있습니다.
+
+1. `CiliumLoadBalancerIPPool`은 `lab.interview/service-lb=true` Service에 `.57.100–119`에서 주소를 할당합니다. Gateway는 `.57.100`을 요청합니다.
+2. `CiliumL2AnnouncementPolicy`는 `lab.interview/lb-advertiser=true` 워커를 후보로 삼고 `^eth2$`에서 LoadBalancer IP만 광고합니다.
+3. Cilium agent가 Service별 Kubernetes Lease를 획득합니다. 해당 워커만 “VIP의 MAC은 내 eth2 MAC”이라고 ARP에 응답합니다. VIP를 NIC의 일반 IP로 직접 추가하지 않습니다.
+4. PC가 그 MAC으로 VIP:443 패킷을 보내면 Cilium이 Envoy로 전달합니다. Envoy가 TLS를 종료하고 HTTPRoute에 따라 Pod로 전달합니다. 다른 워커의 Pod이면 `eth1` 노드망에서 VXLAN UDP 8472를 사용합니다.
+
+VIP별 유입 담당은 한 대이며, 두 워커가 동시에 같은 VIP의 트래픽을 나눠 받는 구조는 아닙니다. 광고 담당이 바뀌면 새 워커가 Gratuitous ARP로 이웃의 MAC 정보를 갱신합니다. 이 구성은 워커의 NIC·서브넷을 분리한 것이며 전용 LB VM을 추가한 구성은 아닙니다. Host-only 서비스망은 Windows 호스트에서 직접 접근하며 공유기 너머 다른 PC에 자동으로 광고되지 않습니다.
+
+Bastion에서 광고 담당과 Service를 확인합니다.
+
+```bash
+kubectl -n kube-system get lease cilium-l2announce-platform-gateway-cilium-gateway-platform
+kubectl get ciliuml2announcementpolicy interview-service -o yaml
+kubectl -n platform-gateway get svc cilium-gateway-platform -o wide
+```
+
+광고 담당 워커에서 캡처를 실행하고, 별도 Windows PowerShell에서 아래 요청을 실행합니다.
+
+```bash
+sudo timeout 30 tcpdump -nnei eth2 'arp or (host 192.168.57.100 and tcp port 443)'
+# 다른 워커의 Pod로 전달되는 요청이면 노드 NIC에서도 확인한다.
+sudo timeout 30 tcpdump -nnei eth1 'udp port 8472'
+```
+
+```powershell
+curl.exe --noproxy '*' --ssl-revoke-best-effort -o NUL -w '%{http_code}' https://192.168.57.100/argocd/
+Get-NetNeighbor -IPAddress 192.168.57.100
+```
+
+`--ssl-revoke-best-effort`는 로컬 CA에 CRL이 없을 때 Windows curl의 조회 실패를 허용하며 CA 신뢰와 IP 인증서 검증은 유지합니다. 브라우저는 앞 단계의 `trust-ca` 등록 후 같은 URL을 사용합니다. ARP 캐시가 이미 있으면 매 요청마다 ARP가 보이지 않으므로 TCP 패킷의 목적지 MAC도 확인합니다.
+
+2026-12-11 실제 검증에서는 임시 테스트 Pod를 각 워커에 고정하고 Windows에서 두 백엔드 모두 HTTPS 200을 확인했습니다. 다음은 tcpdump 필드 발췌이며 시간은 UTC입니다.
+
+```text
+05:21:32.536941 ARP Request who-has 192.168.57.100 tell 192.168.57.1
+05:21:32.537001 ARP Reply 192.168.57.100 is-at 08:00:27:7b:9a:5a
+05:26:27.913746 192.168.57.1:55318 -> 192.168.57.100:443  SYN
+05:26:27.914013 192.168.57.100:443 -> 192.168.57.1:55318  SYN,ACK
+05:26:28.143564 outer 192.168.56.11 -> 192.168.56.12 UDP 8472
+                 inner 10.234.1.8:41261 -> 10.234.2.45:8080 GET /network-trace-worker2?sample=0
+05:26:28.148538 10.234.2.45:8080 -> 10.234.1.8:41261 HTTP/1.0 200 OK
+```
+
+당시 worker1의 서비스 MAC은 `08:00:27:7b:9a:5a`, Cilium ingress IP는 `10.234.1.8`, worker2의 테스트 Pod IP는 `10.234.2.45`였습니다. TLS가 종료된 뒤 Pod로 가는 연결은 별도 TCP 연결이므로 Pod 캡처의 출발지 IP가 PC IP와 다릅니다.
+
+worker1의 광고 후보 라벨을 잠시 제외하는 전환 검사에서는 2.21초 후 Lease가 worker2로 넘어갔습니다. `05:35:23.181538` worker2 MAC `08:00:27:2a:30:46`의 Gratuitous ARP를 확인했고, `05:35:24.751652` Windows의 새 TCP SYN 목적지가 그 MAC으로 바뀌었습니다. HTTPS 응답도 성공한 뒤 후보 라벨을 복구했습니다. 이는 **광고 자격을 철회한 전환 검사**이며 VM 장애 복구 시간이나 기존 TCP 세션 유지 시간을 보장하는 수치는 아닙니다.
+
+원본 pcap·응답·전환 결과는 실행 PC의 `.local/vagrant/lb-migration/`에 보관합니다. 임시 검사 Namespace는 확인 후 삭제하며 기존 이력서·인증정보는 캡처나 공개 Git에 넣지 않습니다.
+
+### 기존 hostNetwork 환경 전환 시 확인
+
+Cilium 설정 변경 시 agent와 operator가 실제로 재시작되어야 하므로 `rollOutCiliumPods`와 `operator.rollOutPods`를 켭니다. 노드망 선택 값은 Helm의 `nodePort.directRoutingDevice: eth1`입니다.
+
+기존 hostNetwork Gateway에서 전환한 경우에만 파생 Service에 `service.cilium.io/node-selector: lab.interview/edge=true`가 남거나, 파생 CiliumEnvoyConfig에 이전 443 listener가 남을 수 있습니다. Cilium의 새 모드와 Gateway의 `interview-service` class 적용을 먼저 확인한 뒤 잔여 항목이 있을 때 다음 복구를 수행합니다. Controller가 파생 설정을 다시 만들며 PVC·Secret은 삭제하지 않습니다.
+
+```bash
+kubectl -n platform-gateway annotate svc cilium-gateway-platform service.cilium.io/node-selector-
+kubectl -n platform-gateway delete ciliumenvoyconfig cilium-gateway-platform
+```
+
+이후 두 워커의 Cilium BPF Service 목록에 VIP가 있고 Gateway가 `Programmed=True`인지 확인한 뒤 `check --deep`을 실행합니다. 신규 설치에는 이 잔여 설정 제거가 필요하지 않습니다.

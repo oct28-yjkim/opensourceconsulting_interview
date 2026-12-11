@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A dedicated service NIC accepts only ARP and the LoadBalancer HTTPS VIP.
+# A dedicated service NIC accepts ARP, VIP HTTPS, and replies to local VIP clients.
 # netdev ingress filters run before the IP stack; do not flush Kubernetes rules.
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
@@ -14,6 +14,7 @@ table netdev interview_service_guard {
     type filter hook ingress device "$iface" priority -500; policy drop;
     ether type arp accept
     ip daddr $SERVICE_VIP tcp dport 443 counter accept
+    ip saddr $SERVICE_VIP ip daddr $SERVICE_IP tcp sport 443 tcp dport 32768-65535 tcp flags & (ack | rst) != 0 counter accept
     counter drop
   }
   chain node_in {
